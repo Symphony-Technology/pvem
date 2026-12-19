@@ -3,7 +3,8 @@
 
   pvem_ai.py hosts                               show registered hosts and capacity
   pvem_ai.py image   [--node HOST] [--apply]                   build/rebuild the sandbox image (a PVE template)
-  pvem_ai.py session [claude|codex] [--node HOST] clone a VM from the image, open the chat, destroy it
+  pvem_ai.py session [claude|codex] [--node HOST] [--mode manual|bypass]
+                                                 clone a VM from the image, open the chat, destroy it
   pvem_ai.py login   claude|codex [--apply]      subscription sign-in in a throw-away VM -> vault
   pvem_ai.py logout  claude|codex [--apply]      forget the stored sign-in
   pvem_ai.py key     anthropic|openai [--apply]  seal an API key on enrolled hosts or --node HOST
@@ -30,6 +31,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 import base64
 import fcntl
 import getpass
+import hashlib
 import json
 import os
 import pty
@@ -60,6 +62,7 @@ import pvem_ai_probe as probe   # noqa: E402
 import pvem_ops as ops
 import pvem_hosts as hosts
 import pvem_gate as gate   # noqa: E402
+import pvem_policy as policy   # noqa: E402
 
 CONF = Path("/etc/pve/pve-maint-ai.toml")            # cluster-wide settings
 TOKEN_FILE = Path("/etc/pve/priv/pvem-ai-token")     # read-only API token, never enters a VM
@@ -888,6 +891,16 @@ class SessionVM:
                            "chown ai:ai \"$f\"; }", timeout=30)
         return how
 
+    def apply_settings(self, files: dict) -> None:
+        """Replace the tools' enforced settings in this disposable clone and prove they landed."""
+        env, v = self.env, self.vmid
+        for path, data in files.items():
+            env.push(v, data.decode(), path, "0644")
+        want = {path: hashlib.sha256(data).hexdigest() for path, data in files.items()}
+        out = env.gmust(v, "sha256sum " + " ".join(shlex.quote(p) for p in want), "read back the enforced settings")
+        if sums(out) != want:
+            raise pm.Abort("the enforced AI settings in the VM do not match the policy; session refused")
+
     def _inject(self, tool: str, catalog: str | None) -> str:
         env, v, conf = self.env, self.vmid, self.env.conf
         if catalog is not None:
@@ -1498,10 +1511,29 @@ def start_bridge(env: Env, vm: SessionVM) -> subprocess.Popen:
     raise pm.Abort("MCP bridge unavailable after two attempts. Check the sandbox SSH service and queue.")
 
 
-def cmd_session(conf: dict, tool: str, handoff=None) -> int:
+def session_policy(conf: dict, tool: str, mode: str | None, handoff=None):
+    """(permission mode, note, policy layers). Refuses before any VM exists when the policy
+    forbids the tool or the requested mode. A Crescendo handoff can never pick a mode."""
+    configured = conf.get("permission_mode")
+    domain = policy.SCHEMA["ai_sandbox"]["permission_mode"].domain
+    if configured is not None and configured not in domain:
+        raise pm.Abort(f"permission_mode in {CONF} must be one of {', '.join(domain)}")
+    try:
+        eff, ls = policy.load()
+        who = "the Crescendo handoff" if handoff else "this session"
+        policy.require_member(eff, "ai_sandbox", "tools", tool, who)
+        chosen, note = policy.choose(eff, "ai_sandbox", "permission_mode", requested=mode,
+                                     configured=configured, who="MODE=" if mode else who)
+    except policy.PolicyError as e:
+        raise pm.Abort(f"{e}. No VM was created") from None
+    return chosen, note, ls
+
+
+def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None) -> int:
     if tool not in TOOLS:
         raise pm.Abort("TOOL must be claude or codex (the passthrough only opens the AI chat)")
     need_tty()
+    mode, note, layers = session_policy(conf, tool, mode, handoff)
     env = Env(conf)
     approver = Approver(cli.default_makefile(), f"{env.cluster.local}:{os.environ.get('SUDO_USER') or getpass.getuser()}", env)
     if handoff:
@@ -1529,15 +1561,24 @@ def cmd_session(conf: dict, tool: str, handoff=None) -> int:
             signal.alarm(max(1, int(min(row["expires"] - time.time(), 3600 * conf["max_session_hours"]))))
         vm.open()
         approver.ctx += f":{env.node.name}:{vm.vmid}"
+        if policy.active(layers):
+            vm.apply_settings(policy.render_ai(mode, AI_FILES / "vm"))
+            approver.log({"kind": "policy", "tool": tool, "permission_mode": mode,
+                          "policy": policy.digest(layers), "note": note})
         how = vm.inject(tool, approver.catalog_text())
         env.gexec(vm.vmid, "systemd-run --quiet --unit=pvem-ai-aptcheck /bin/sh -c "
                            "'/usr/local/sbin/pvem-ai-aptcheck > /var/lib/pvem-ai-root/apt.txt 2>/dev/null; "
                            "echo apt-check-done >> /var/lib/pvem-ai-root/apt.txt'", timeout=20)
         say(S.dim(f"VM {vm.vmid} ready in {time.time() - t0:.0f}s · {tool} signs in with {how} · "
                   f"requests are logged to {AUDIT_LOG} · the VM is destroyed when the chat ends"))
-        note = updates_banner(conf)
         if note:
-            say(S.yellow(note))
+            say(S.yellow(f"policy: {note}"))
+        if mode != "manual":
+            say(S.yellow(f"permission mode {mode} (pvem policy): {tool} runs its own commands in the VM without "
+                         "asking. Cluster changes still need your yes."))
+        banner = updates_banner(conf)
+        if banner:
+            say(S.yellow(banner))
         bridge = start_bridge(env, vm)
         rc = passthrough(env.outer(env.ssh_vm("ai", CHAT_KEY, vm.ip, vm.kh, tool, tty=True), tty=True), bridge, approver)
     except (Hangup, OSError) as e:
@@ -1983,6 +2024,8 @@ def main(argv: list[str]) -> int:
     session = sub.add_parser("session")
     session.add_argument("tool", nargs="?", default="claude")
     session.add_argument("--handoff", nargs=2, metavar=("CONTEXT", "REVISION"))
+    session.add_argument("--mode", choices=policy.SCHEMA["ai_sandbox"]["permission_mode"].domain,
+                         help="permission mode for the AI tool, within pvem policy")
     for c in ("login", "logout"):
         lp = sub.add_parser(c)
         lp.add_argument("tool")
@@ -2017,7 +2060,8 @@ def main(argv: list[str]) -> int:
         if args.cmd == "image" and args.vmid is not None and args.vmid != conf["template"]:
             raise pm.Abort("VMID differs from the registered template. See pvem doc ai-host.")
         return {"image": lambda: cmd_image(conf, args.apply),
-                "session": lambda: cmd_session(conf, args.tool, args.handoff) if args.handoff else cmd_session(conf, args.tool),
+                "session": lambda: cmd_session(conf, args.tool, *([args.handoff] if args.handoff else []),
+                                               **({"mode": args.mode} if args.mode else {})),
                 "login": lambda: cmd_login(conf, args.tool, args.apply),
                 "logout": lambda: cmd_logout(conf, args.tool, args.apply),
                 "status": lambda: cmd_status(conf),

@@ -51,6 +51,10 @@ ARGS    ?=
 APPLY   ?=
 YES     ?=
 FORCE   ?=
+MODE    ?=
+LAYER   ?=
+# MODE and LAYER count only when given on the command line, never inherited from the environment.
+$(foreach v,MODE LAYER,$(if $(filter environment,$(origin $(v))),$(eval override $(v) :=)))
 # Free-form command text: keep it verbatim (no make expansion of $(...)) and
 # pass it through the environment, so any quoting survives.
 ifdef CMD
@@ -317,8 +321,8 @@ ai-hosts: ## list each sandbox host, storage, template readiness and session cap
 ai-host: ## register a host or set its concurrent session limit (NODE= VMID= STORAGE= LIMIT=)
 > $(call need,NODE)
 > @$(AI) host --node $(NODE) $(if $(VMID),--vmid $(VMID)) $(if $(STORAGE),--storage $(STORAGE)) $(if $(LIMIT),--limit $(LIMIT)) $(if $(filter 1,$(APPLY)),--apply)
-ai: ## recommend a sandbox host or use NODE= for a temporary Claude or Codex VM
-> @$(AI) session $(or $(TOOL),claude) $(if $(NODE),--node $(NODE))
+ai: ## recommend a sandbox host or use NODE= for a temporary Claude or Codex VM (MODE=manual|bypass within pvem policy)
+> @$(AI) session $(or $(TOOL),claude) $(if $(NODE),--node $(NODE)) $(if $(MODE),--mode $(MODE))
 ai-status: ## the sandbox: image and versions, running sessions, stored sign-ins/keys, available updates with changelogs
 > @$(AI) status $(if $(NODE),--node $(NODE))
 ai-image: ## build or rebuild the sandbox image (NODE= VMID=; defaults pve-dev1 / 191), then verify it in a throw-away VM
@@ -340,6 +344,12 @@ ai-jev: ## connect the jev risk classifier (URL= once for the cluster; token sea
 > @$(AI) jev $(if $(URL),--url "$(URL)") $(if $(filter 1,$(APPLY)),--apply)
 ai-cleanup: ## destroy sandbox VMs left behind by an interrupted session
 > @$(AI) cleanup $(if $(NODE),--node $(NODE)) $(if $(filter 1,$(APPLY)),--apply)
+policy: ## effective feature policy (AI sandbox permission mode and tools) and where each value comes from
+> @python3 -I -B $(dir $(PVEM_AI))pvem_policy.py show
+policy-check: ## validate the policy files (or FILE=) without changing anything
+> @python3 -I -B $(dir $(PVEM_AI))pvem_policy.py check $(if $(FILE),"$(FILE)")
+policy-edit: ## edit the cluster policy (LAYER=node for this node) in $$VISUAL/$$EDITOR or nano; installed only if valid
+> @python3 -I -B $(dir $(PVEM_AI))pvem_policy.py edit $(if $(filter node,$(LAYER)),--node)
 
 ##@ Extensions
 extensions: ## list loaded extension files, custom targets and custom checks
