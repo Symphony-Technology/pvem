@@ -20,6 +20,15 @@ quorate cluster is unchanged. To undo this change, see section 5 of
   member") and can run a one-node rollout. `bootstrap.py`, `pvem update`, the
   dashboard and the interactive shell show the node as standalone.
 
+- `pvem ai-verify`: the "read-only API token reads /cluster/status" check
+  passes on a standalone node. It used to look for a `quorate` field, which
+  only a cluster reports, so it failed on every standalone node. It now passes
+  when the token reads `/cluster/status` and the answer shows a quorate
+  cluster, or (when pve-maint also sees the node as standalone) exactly one
+  node and no cluster entry. It still fails for a cluster without quorum, a
+  cluster node whose answer has no cluster entry, and any API error, and the
+  line now says which of these it saw.
+
 ### Clusters without quorum
 - Read-only commands keep working: `status`, `topology`, `logs`, `audit`,
   `inventory`, `linkevents`, `agents`, `rollout status`.
