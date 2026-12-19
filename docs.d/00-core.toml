@@ -84,7 +84,10 @@ Start it with `pvem shell` in a terminal. Use /dashboard to open the live dashbo
   ? reboot-node                   docs for a target (also: reboot-node ?)
   !uptime                         run a command on the selected nodes (exec), after confirmation
   /set NODES=pve-prod2,pve-dev1     a default for this session; /unset NODES clears it
+  /settings                       settings menu: maintenance config and pvem policy, with sources and locks
   /help                           every command
+
+/settings lists every maintenance setting and the AI sandbox policy settings with their value and where it comes from. Pick a number to change it, for everyone (top of /etc/pve-maint/config.toml) or only for you ([users.<you>]). Values the policy locks or narrows are marked [locked] with the reason. p shows the policy, e and n edit the cluster and node policy, c edits the config file in your editor; each is validated before it is installed, installed atomically and recorded in /var/log/pve-maint/policy.log. Changes need root.
 
 Tab completes target names, PARAM= names for the target you are typing, node names after NODE=/NODES=/TARGET=/EXCLUDE=, VMIDs after VMID=, gate values and file paths. Up/Down and Ctrl-R search history, which is kept in ~/.local/state/pve-maint/pvem_history (mode 600).
 

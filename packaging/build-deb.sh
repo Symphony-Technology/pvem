@@ -25,7 +25,7 @@ python3 -IB "$SRC/packaging/guard-crescendo.py" "$R"
 install -d -m 0755 "$R/DEBIAN" "$R/usr/lib/pve-maint" "$R/usr/sbin" "$R/usr/lib/systemd/system" \
   "$R/usr/share/pve-maint/targets.d" "$R/usr/share/pve-maint/checks.d" "$R/usr/share/pve-maint/agent.d.examples" \
   "$R/usr/share/doc/pve-maint" "$R/etc/pve-maint"
-install -m 0644 "$SRC/bootstrap.py" "$SRC/pvem_update.py" "$SRC/pve_maint.py" "$SRC/pve_maint_agent.py" "$SRC/pvem_cli.py" "$SRC/pvem_dashboard.py" "$SRC/pvem_ai.py" "$SRC/pvem_hosts.py" "$SRC/pvem_ai_setup.py" "$SRC/pvem_ai_probe.py" "$SRC/pvem_gate.py" "$SRC/pvem_ops.py" "$SRC/pvem_policy.py" "$R/usr/lib/pve-maint/"
+install -m 0644 "$SRC/bootstrap.py" "$SRC/pvem_update.py" "$SRC/pve_maint.py" "$SRC/pve_maint_agent.py" "$SRC/pvem_cli.py" "$SRC/pvem_dashboard.py" "$SRC/pvem_ai.py" "$SRC/pvem_hosts.py" "$SRC/pvem_ai_setup.py" "$SRC/pvem_ai_probe.py" "$SRC/pvem_gate.py" "$SRC/pvem_ops.py" "$SRC/pvem_policy.py" "$SRC/pvem_settings.py" "$R/usr/lib/pve-maint/"
 install -d -m 0755 "$R/usr/lib/pve-maint/crescendo"
 install -m 0644 "$SRC/crescendo/__init__.py" "$SRC/crescendo/context.py" "$R/usr/lib/pve-maint/crescendo/"
 install -d -m 0755 "$R/usr/share/pve-maint/ai" "$R/usr/share/pve-maint/ai/vm"

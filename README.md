@@ -280,6 +280,7 @@ RUNBOOK.md                the manual process
 EXTENDING.md              how to add targets, checks, patterns
 .env.example              environment variables (copy to .env, never commit it)
 pvem_policy.py            feature policies: pvem policy show|check|edit (docs/POLICY.md)
+pvem_settings.py          /settings menu in the interactive shell
 ```
 
 ## Standalone nodes and clusters without quorum
@@ -437,6 +438,7 @@ pvem policy                     # effective policy and where each value comes fr
 pvem policy edit                # cluster policy in $EDITOR (nano by default); installed only if valid
 pvem policy edit --node         # this node's layer, which can only narrow the cluster policy
 pvem ai MODE=bypass             # only where the policy allows it
+pvem shell, then /settings      # menu: config and policy with sources and locks, change values within policy
 ```
 
 ```toml

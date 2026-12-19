@@ -177,4 +177,8 @@ After the revert:
 - A `permission_mode` key in `/etc/pve/pve-maint-ai.toml` is ignored; delete it.
 - Leftover policy files are ignored by the old code. Delete them anyway, so a
   later upgrade doesn't pick up a policy nobody remembers.
-- `/var/log/pve-maint/policy.log` can be kept as a record or deleted.
+- `/settings` disappears from the shell. Values it saved stay in
+  `/etc/pve-maint/config.toml` and keep working; only `permission_mode` in
+  `/etc/pve/pve-maint-ai.toml` becomes an unused key (delete it).
+- `/var/log/pve-maint/policy.log` (`edit` and `config-set` entries) can be kept
+  as a record or deleted.

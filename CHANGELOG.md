@@ -39,7 +39,24 @@ section 6 of [docs/ROLLBACK.md](docs/ROLLBACK.md).
   `/var/log/pve-maint/policy.log` (login, layer, old and new SHA-256, no
   contents). Session decisions go to the AI request log with the policy hash.
 
+- `/settings` in the interactive shell (`pvem shell`, `pvem_settings.py`):
+  every maintenance setting and the AI sandbox policy settings with their
+  value and source. Change a value for everyone (top of
+  `/etc/pve-maint/config.toml`) or only for yourself (`[users.<you>]`), or the
+  AI sandbox's default permission mode (`/etc/pve/pve-maint-ai.toml`, needs
+  quorum) within the policy. Locked or narrowed values are marked with the
+  reason and can't be changed there. The menu also shows and edits the policy
+  and opens the config file in the editor. Single-value edits keep the file's
+  other lines and comments; every write is validated (unknown keys, wrong
+  types and bad choices are errors), installed atomically with the file's own
+  mode, and logged to `/var/log/pve-maint/policy.log` as `config-set`. Needs
+  root; non-interactive commands are unchanged.
+
 ### Tests
+- `tests/test_settings.py`: TOML edits that keep comments, strict config
+  validation, menu rows and locks, profile and site writes with audit,
+  refusals (locked, invalid, not root, declined), the AI default within
+  policy, the config editor with a fake editor, the menu loop and `/settings`.
 - `tests/test_policy.py`: parsing, layering, locks and conflicts, refusals,
   byte-for-byte rendering of today's settings, bypass rendering, unsafe files,
   the editor flow with a fake editor (install, discard, edit again, conflicts,

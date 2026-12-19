@@ -162,6 +162,10 @@ remote request; Crescendo never sends policy to the agent in this slice.
   into place and read back. The install happens under the cluster lock and only if the file still
   has the hash it had when you opened it; otherwise nothing is installed. The cluster layer needs
   quorum. No terminal means nothing is installed.
+- `/settings` in the interactive shell shows the maintenance config and these settings with their
+  sources, changes single values (site-wide or in the operator's `[users.<name>]` profile, or the AI
+  sandbox's default mode within the policy), and opens the same editor flow for the policy and the
+  config file. Locked or narrowed values are shown with the reason and can't be changed there.
 - Audit: every install appends a JSON line to `/var/log/pve-maint/policy.log` on the node where it
   was made: time, node, login (from the audit login UID, not `SUDO_USER`), layer, path, old and new
   SHA-256. The log never holds the policy contents. Session decisions go to the AI request log with

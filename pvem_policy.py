@@ -15,6 +15,7 @@ A file that exists but is unsafe or invalid fails closed: the features it govern
 """
 import argparse
 import hashlib
+import io
 import json
 import os
 import shlex
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -95,6 +97,8 @@ def unsafe(path: Path) -> str | None:
         st = path.lstat()
     except FileNotFoundError:
         return None
+    except PermissionError:
+        return f"{path}: permission denied (policies are readable by root only)"
     if stat.S_ISLNK(st.st_mode):
         return f"{path} is a symlink"
     if not stat.S_ISREG(st.st_mode):
@@ -454,7 +458,7 @@ def editor_argv(env=os.environ) -> list:
     raise PolicyError("no editor found: set EDITOR or install nano")
 
 
-def install(path: Path, data: bytes, expected_sha: str | None) -> None:
+def install(path: Path, data: bytes, expected_sha: str | None, mode: int = 0o600) -> None:
     """Atomically replace `path` if it still has `expected_sha` (None: must not exist)."""
     current = read_bytes(path)
     current_sha = hashlib.sha256(current).hexdigest() if current is not None else None
@@ -464,6 +468,8 @@ def install(path: Path, data: bytes, expected_sha: str | None) -> None:
     tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
+        if not str(path).startswith("/etc/pve/"):     # pmxcfs sets its own modes
+            os.fchmod(fd, mode & ~0o022)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
@@ -483,33 +489,24 @@ def _ask(ask, prompt: str) -> str:
         return ""
 
 
-def cmd_edit(node_layer: bool, ask=input, run=subprocess.call, env=os.environ,
-             cluster: Path | None = None, node: Path | None = None, log: Path | None = None,
-             cluster_lock=None) -> int:
-    """Edit a copy, validate on save, install only a valid file. The other layer is taken into
-    account, so a node file that conflicts with the cluster policy is caught before install."""
-    if os.geteuid() != 0:
-        print("pvem policy edit: run as root", file=sys.stderr)
-        return 2
-    cluster, node = cluster or CLUSTER_POLICY, node or NODE_POLICY
-    target = node if node_layer else cluster
-    label = "node" if node_layer else "cluster"
+def edit_file(target: Path, check, *, template: bytes = b"", label: str = "", ask=input,
+              run=subprocess.call, env=os.environ, log: Path | None = None, lock=None,
+              done: str = "", prog: str = "pvem policy edit") -> int:
+    """Edit a private copy of `target`, call check(data) on save (it raises PolicyError, or returns
+    text to show before the install question), and install only a valid file the operator
+    confirms: atomically, under `lock`, only if nobody changed it meanwhile. Audited with hashes."""
     try:
-        if not node_layer and cluster_lock is None:
-            sys.path.insert(0, str(HERE))
-            import pve_maint as pm
-            pm.require_quorum("editing the cluster policy")
-            cluster_lock = pm.Ledger().lock
         original = read_bytes(target)
+        mode = stat.S_IMODE(target.stat().st_mode) & ~0o022 if original is not None else 0o600
         expected = hashlib.sha256(original).hexdigest() if original is not None else None
         editor = editor_argv(env)
-    except Exception as e:      # PolicyError, pm.Abort (no quorum), OSError
-        print(f"pvem policy edit: {e}", file=sys.stderr)
+    except (PolicyError, OSError) as e:
+        print(f"{prog}: {e}", file=sys.stderr)
         return 1
-    start = original if original is not None else TEMPLATE.encode()
-    with tempfile.TemporaryDirectory(prefix="pvem-policy-") as tmpdir:
+    start = original if original is not None else template
+    with tempfile.TemporaryDirectory(prefix="pvem-edit-") as tmpdir:
         os.chmod(tmpdir, 0o700)
-        work = Path(tmpdir) / "policy.toml"
+        work = Path(tmpdir) / target.name
         fd = os.open(work, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(start)
@@ -524,38 +521,75 @@ def cmd_edit(node_layer: bool, ask=input, run=subprocess.call, env=os.environ,
             try:
                 if len(data) > LIMIT:
                     raise PolicyError(f"the file is larger than {LIMIT} bytes")
-                parse(data.decode("utf-8"), f"{label} policy")
-                other = [(l, p, d, s) for l, p, d, s in layers(cluster, node) if l != label]
-                mine = (label, target, parse(data.decode("utf-8")), hashlib.sha256(data).hexdigest())
-                ordered = sorted([*other, mine], key=lambda x: x[0] != "cluster")
-                eff = resolve(ordered)
-                bad = [f"{f}.{n}: {e.error}" for (f, n), e in eff.items() if e.error]
-                if bad:
-                    raise PolicyError("; ".join(bad))
-            except (PolicyError, UnicodeDecodeError) as e:
+                summary = check(data)
+            except (PolicyError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
                 print(f"\nNot installed: {e}")
                 if _ask(ask, "[e]dit again or [d]iscard? ").startswith("e"):
                     continue
                 print(f"Discarded. {target} is unchanged.")
                 return 1
-            print(f"\nEffective policy after this change ({label} layer {target}):\n")
-            show(eff, ordered)
+            if summary:
+                print(summary)
             if not _ask(ask, "\nInstall it? [y/N] ").startswith("y"):
                 print(f"Not installed. {target} is unchanged.")
                 return 1
             try:
-                if cluster_lock is not None:
-                    with cluster_lock():
-                        install(target, data, expected)
-                else:
-                    install(target, data, expected)
+                with (lock() if lock is not None else nullcontext()):
+                    install(target, data, expected, mode)
             except (PolicyError, OSError) as e:
-                print(f"pvem policy edit: {e}", file=sys.stderr)
+                print(f"{prog}: {e}", file=sys.stderr)
                 return 1
             audit({"action": "edit", "layer": label, "path": str(target), "old_sha256": expected,
                    "new_sha256": hashlib.sha256(data).hexdigest()}, log)
-            print(f"Installed {target}. New AI sessions use it; running sessions keep their settings.")
+            print(f"Installed {target}." + (f" {done}" if done else ""))
             return 0
+
+
+def cluster_lock_or_abort(what: str):
+    """Quorum check and the cluster-wide pmxcfs lock, for files under /etc/pve."""
+    sys.path.insert(0, str(HERE))
+    import pve_maint as pm
+    try:
+        pm.require_quorum(what)
+    except pm.Abort as e:
+        raise PolicyError(str(e)) from None
+    return pm.Ledger().lock
+
+
+def cmd_edit(node_layer: bool, ask=input, run=subprocess.call, env=os.environ,
+             cluster: Path | None = None, node: Path | None = None, log: Path | None = None,
+             cluster_lock=None) -> int:
+    """Edit one policy layer. The other layer is taken into account, so a node file that
+    conflicts with the cluster policy is caught before install."""
+    if os.geteuid() != 0:
+        print("pvem policy edit: run as root", file=sys.stderr)
+        return 2
+    cluster, node = cluster or CLUSTER_POLICY, node or NODE_POLICY
+    target = node if node_layer else cluster
+    label = "node" if node_layer else "cluster"
+    if not node_layer and cluster_lock is None:
+        try:
+            cluster_lock = cluster_lock_or_abort("editing the cluster policy")
+        except PolicyError as e:
+            print(f"pvem policy edit: {e}", file=sys.stderr)
+            return 1
+
+    def check(data: bytes) -> str:
+        text = data.decode("utf-8")
+        parsed = parse(text, f"{label} policy")
+        other = [(l, p, d, s) for l, p, d, s in layers(cluster, node) if l != label]
+        ordered = sorted([*other, (label, target, parsed, hashlib.sha256(data).hexdigest())],
+                         key=lambda x: x[0] != "cluster")
+        eff = resolve(ordered)
+        bad = [f"{f}.{n}: {e.error}" for (f, n), e in eff.items() if e.error]
+        if bad:
+            raise PolicyError("; ".join(bad))
+        out = io.StringIO()
+        show(eff, ordered, out)
+        return f"\nEffective policy after this change ({label} layer {target}):\n\n{out.getvalue().rstrip()}"
+
+    return edit_file(target, check, template=TEMPLATE.encode(), label=label, ask=ask, run=run, env=env,
+                     log=log, lock=cluster_lock, done="New AI sessions use it; running sessions keep their settings.")
 
 
 def main(argv=None) -> int:

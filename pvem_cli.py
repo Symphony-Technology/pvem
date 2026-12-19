@@ -510,6 +510,7 @@ SLASH = {
     "/nodes": "cluster nodes and which are online",
     "/guests": "guests (VMID, name, node, state)",
     "/ai": "/ai [claude|codex|shell] [NODE=host] - open a temporary sandbox VM",
+    "/settings": "settings menu: maintenance config and pvem policy, with sources and locks",
     "/history": "commands run in this session",
     "/clear": "clear the screen",
     "/version": "versions",
@@ -833,6 +834,8 @@ class Shell:
                 parsed = self.parse(f"ai-shell {extra}" if tool == "shell" else f"ai TOOL={tool} {extra}")
                 if parsed:
                     self.run_target(*parsed)
+        elif cmd == "/settings":
+            self.settings()
         elif cmd == "/search":
             hits = search(self.cat, self.docs, rest.split())
             if not hits:
@@ -919,6 +922,12 @@ class Shell:
         if parsed:
             self.run_target(*parsed)
         return True
+
+    def settings(self) -> int:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import pvem_settings
+        return pvem_settings.Menu(self.ask).loop()
 
     def dashboard(self, once=False) -> int:
         if str(HERE) not in sys.path:
