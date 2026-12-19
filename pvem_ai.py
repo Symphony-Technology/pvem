@@ -792,6 +792,35 @@ def setup_token() -> None:
             raise pm.Abort(f"ACL {role} on {path} for {tok} failed: {r.stderr.strip()}")
 
 
+def cluster_status_ok(out: str, standalone: bool) -> tuple[bool, str]:
+    """Judge what the read-only token got back from /cluster/status.
+
+    A cluster answers with a "cluster" entry that carries "quorate"; it passes only
+    while quorate. A standalone node (pmxcfs in local mode) answers with its own node
+    entry and no cluster entry, so there is no quorum field to check: it passes when
+    pve-maint also sees the node as standalone and the answer lists exactly that one
+    node. Anything else, including an unreadable answer, fails."""
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return False, "unreadable answer"
+    if not isinstance(data, list) or not all(isinstance(x, dict) for x in data):
+        return False, "unexpected answer"
+    clusters = [x for x in data if x.get("type") == "cluster"]
+    nodes = [x for x in data if x.get("type") == "node"]
+    if len(clusters) > 1:
+        return False, "more than one cluster entry"
+    if clusters:
+        if clusters[0].get("quorate") == 1:
+            return True, "cluster quorate"
+        return False, "cluster NOT quorate" if "quorate" in clusters[0] else "cluster entry without quorum field"
+    if not standalone:
+        return False, "no cluster entry, but this node is in a cluster"
+    if len(nodes) != 1:
+        return False, f"standalone node, but the answer lists {len(nodes)} nodes"
+    return True, "standalone node"
+
+
 def api_get(path: str, query: dict) -> tuple[int, str]:
     """GET on this node's own API with the read-only token (never root's privileges)."""
     if not re.fullmatch(r"/[A-Za-z0-9/_.:-]*", path) or ".." in path:
@@ -1880,7 +1909,8 @@ def cmd_verify(conf: dict) -> int:
         r = env.run(env.ssh_vm("ai", SHELL_KEY, vm.ip, vm.kh, "id -un") + " 2>&1", timeout=30)
         mark(r.stdout.strip() == "ai", f"operator shell key (pvem ai-shell) gives a shell as ai: {clean(r.stdout.strip(), 60)}")
         rc, out = api_get("/cluster/status", {})
-        mark(rc == 0 and '"quorate"' in out, "read-only API token reads /cluster/status")
+        ok, why = cluster_status_ok(out, env.cluster.standalone) if rc == 0 else (False, clean(out, 60))
+        mark(ok, f"read-only API token reads /cluster/status ({why})")
         for path, what in (("/nodes/" + env.node.name + "/syslog", "system log"), ("/access/users", "user list"),
                            ("/access/tfa", "2FA entries"), ("/cluster/acme/plugins", "ACME/Cloudflare plugin")):
             rc, out = api_get(path, {})
