@@ -13,9 +13,11 @@ rolling quorum-safe reboots, log review and a security-posture audit.
 It automates the manual process in [RUNBOOK.md](RUNBOOK.md).
 
 - Single file, Python standard library only (PVE 9 ships Python 3.13).
-- Run it **as root on any cluster node**. Nodes are discovered from
+- Run it **as root on any cluster node**, or on a **standalone node** (a
+  Proxmox host that isn't in a cluster). Nodes are discovered from
   `/etc/pve/.members`, so renames (e.g. `pve2` -> `pve-dev1`) and new nodes
-  need no changes.
+  need no changes. See
+  [Standalone nodes and clusters without quorum](#standalone-nodes-and-clusters-without-quorum).
 - SSH between nodes uses the cluster's own host keys
   (`/etc/pve/nodes/<node>/ssh_known_hosts` + `HostKeyAlias`), with strict
   host-key checking.
@@ -193,6 +195,7 @@ See `pvem help crescendo logs`.
 | Command | Changes anything? | What it does |
 |---|---|---|
 | `status` | no | Quorum, votes, per-node SSH reachability, kernel vs newest installed, pending updates, failed units, guests (HA marked) |
+| `topology` | no | Standalone node, quorate cluster or cluster without quorum, and what pve-maint will and won't do there. Exit 1 when the cluster isn't quorate |
 | `logs` | no | Scans `journalctl` (default last 7 days) on every node, classifies known problems (quorum loss, corosync link flaps, NIC down, DNS, disk I/O, OOM, ZFS, backups, auth failures...) and attaches the fix. Writes `logs-<ts>.md/.json` |
 | `audit` | no | Security posture: backups, TFA, API tokens, firewall/IPSET coverage, host.fw rules admitting guest IPs, privileged CTs, sshd, fail2ban, NTP, DNS, CPU vulns, rpcbind, pending security updates, pending reboots, cert expiry, plaintext secrets, cross-node drift. Writes `audit-<ts>.md/.json`; exit 1 if any high finding |
 | `upgrade` | yes | Per node, one at a time: `apt-get update`, simulate, **refuse if packages would be removed**, `dist-upgrade` (log `/root/host-upgrade-YYYYMMDD.log` on the node), verify nothing pending, no failed units, new kernel registered with `proxmox-boot-tool`. Optional container upgrades (snapshot first) |
@@ -278,15 +281,59 @@ EXTENDING.md              how to add targets, checks, patterns
 .env.example              environment variables (copy to .env, never commit it)
 ```
 
+## Standalone nodes and clusters without quorum
+
+pve-maint finds out what kind of setup it runs on. `pve_maint.py topology`
+(or `pvem topology`) shows it.
+
+| Setup | How it's detected | What works |
+|---|---|---|
+| **Standalone node** | `/etc/pve/.members` lists no cluster and no nodes, and there is no `/etc/pve/corosync.conf` or `/etc/corosync/corosync.conf` | Everything, on that one node. It counts as a one-node cluster that is always quorate (pmxcfs runs in local mode and `/etc/pve` is always writable). Setup, updates, agents and one-node rollouts work. `pvecm` isn't used |
+| **Quorate cluster** | corosync config present, `pvecm status` says `Quorate: Yes` | Everything, exactly as before |
+| **Cluster without quorum** | corosync config present, not quorate (or `pvecm status` fails) | Read-only commands only. See below |
+
+On a standalone node:
+- A reboot takes the node's guests down with it. `--guest-action shutdown`
+  (default) shuts them down and starts them again after boot; `leave` leaves
+  them to PVE's own shutdown. `--guest-action migrate` is refused because there
+  is no other node.
+- Health checks after a reboot don't expect `corosync`, and there is no HA.
+- A cluster node whose membership is briefly empty (early boot, corosync down)
+  still has its corosync config, so it is never mistaken for a standalone node.
+
+In a cluster without quorum `/etc/pve` is read-only and guests can't be
+migrated. pve-maint then:
+- runs `status`, `topology`, `logs`, `audit`, `inventory`, `linkevents`,
+  `agents` and `rollout status` as usual (`status` and `audit` flag the lost
+  quorum);
+- refuses `reboot`, `rollout start|signoff|reject|retry|skip|pause|resume|abort`,
+  `agents task`, `deploy --ai-setup` and `bootstrap.py --apply` (and so
+  `pvem update`), with a message that says why. Previews (`bootstrap.py`
+  without `--apply`, `pvem update APPLY=0`, `--dry-run`) still run and warn;
+- refuses `upgrade` unless you pass `--allow-no-quorum`
+  (`make upgrade ARGS=--allow-no-quorum APPLY=1`). That upgrades packages only;
+  no node is rebooted while quorum is lost;
+- runs `exec --change` as typed, with a warning;
+- keeps agents waiting: they don't claim a turn or record progress until
+  quorum is back.
+
+pve-maint **never** runs `pvecm expected 1` or otherwise lowers expected votes.
+That is a manual, last-resort step with a split-brain risk: see
+[RUNBOOK.md, Working without quorum](RUNBOOK.md#working-without-quorum).
+
+A two-node cluster without a QDevice has a quorum of 2, so pve-maint never
+reboots either node: the other one alone wouldn't be quorate. Add a QDevice
+(a third vote) to get rolling reboots on two nodes.
+
 ### Rolling reboot safety
 
 For each node:
 
 1. Skip it if no reboot is needed. With `--reboot if-needed`, that means it already runs the newest installed kernel and has no `/run/reboot-required`.
-2. Refuse the reboot unless the cluster is quorate **and** the remaining online nodes still form a quorum. By default it also refuses when any other node is offline; `--allow-degraded` relaxes that.
+2. Refuse the reboot unless the cluster is quorate **and** the remaining online nodes still form a quorum. By default it also refuses when any other node is offline; `--allow-degraded` relaxes that. A standalone node has no quorum to keep and passes this step.
 3. Ask for confirmation, listing the node's guests. `--yes` skips the prompt.
 4. Put the node in HA maintenance mode if it has HA-managed guests. Then shut down, migrate or leave its other running guests (`--guest-action`).
-5. Reboot, wait for the node to leave and rejoin corosync, then wait until `pve-cluster`, `corosync`, `pvedaemon`, `pveproxy` and `pvestatd` are active and the cluster is quorate. It warns if the node didn't boot the expected kernel.
+5. Reboot, wait for the node to leave and rejoin corosync, then wait until `pve-cluster`, `corosync`, `pvedaemon`, `pveproxy` and `pvestatd` are active and the cluster is quorate (a standalone node runs no `corosync`). It warns if the node didn't boot the expected kernel.
 6. Turn HA maintenance off, start the guests that were running, and migrate guests back if they were moved. Wait `settle_seconds`, then go to the next node.
 7. If any node fails, stop. The remaining nodes are left untouched.
 

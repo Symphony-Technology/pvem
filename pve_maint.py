@@ -4,6 +4,7 @@
 Automates the process documented in RUNBOOK.md:
 
   status    cluster quorum, node reachability, guests, pending updates/reboots
+  topology  standalone node, quorate cluster or cluster without quorum (read-only)
   logs      scan each node's journal for errors and map them to known fixes
   audit     security posture report (markdown + json)
   upgrade   apt dist-upgrade each node, one at a time, with safety checks
@@ -20,6 +21,11 @@ Automates the process documented in RUNBOOK.md:
 Nodes are discovered from /etc/pve/.members, so renamed or new nodes need no
 code change. SSH between nodes uses the cluster's own host keys
 (/etc/pve/nodes/<node>/ssh_known_hosts + HostKeyAlias), like PVE itself does.
+
+A standalone node (no cluster, pmxcfs in local mode) is handled as a one-node
+cluster that is always quorate. In a cluster without quorum /etc/pve is
+read-only: read-only commands keep working, and anything that writes /etc/pve or
+migrates guests is refused with an explanation (see topology()).
 
 Configuration precedence (later wins):
   built-in defaults
@@ -49,6 +55,7 @@ import pwd
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -81,6 +88,7 @@ DEFAULTS: dict = {
     "settle_seconds": 60,        # pause between nodes
     "skip_unreachable": True,    # skip nodes SSH cannot reach instead of aborting
     "require_all_online": True,  # refuse to reboot while any other node is offline
+    "allow_no_quorum": False,    # upgrade packages even when the cluster is not quorate (never reboots)
     "auto_resume": True,         # install a one-shot unit to resume after local reboot
     "log_since": "7 days ago",
     "assume_yes": False,
@@ -263,6 +271,16 @@ class Cluster:
     name: str
     local: str
     nodes: dict[str, Node] = field(default_factory=dict)
+    standalone: bool = False
+
+
+MEMBERS_PATH = Path("/etc/pve/.members")
+# A clustered node always has a corosync config: pmxcfs's copy, or the local one when
+# pmxcfs has not synced yet. Their absence is what makes a node standalone, so a cluster
+# node whose membership is momentarily empty (corosync down, early boot) is never
+# mistaken for one.
+COROSYNC_CONFIGS = (Path("/etc/pve/corosync.conf"), Path("/etc/corosync/corosync.conf"))
+STANDALONE, QUORATE, NO_QUORUM = "standalone", "cluster", "cluster-no-quorum"
 
 
 def sh(cmd: list[str] | str, timeout: int = 120, input: str | None = None) -> subprocess.CompletedProcess:
@@ -274,30 +292,103 @@ def sh(cmd: list[str] | str, timeout: int = 120, input: str | None = None) -> su
         return subprocess.CompletedProcess(cmd, 124, "", f"timeout after {timeout}s")
 
 
-def read_members() -> dict:
+def node_address(name: str) -> str:
+    """The address PVE itself uses for a standalone node: its /etc/hosts entry."""
     try:
-        return json.loads(Path("/etc/pve/.members").read_text())
+        infos = socket.getaddrinfo(name, None, proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError):
+        return ""
+    for info in infos:
+        ip = str(info[4][0])
+        if not ip.startswith("127.") and ip != "::1":
+            return ip
+    return ""
+
+
+def standalone_members(m: dict) -> bool:
+    """True for a Proxmox node that is not part of a cluster."""
+    return (isinstance(m, dict) and bool(m.get("nodename")) and not m.get("nodelist") and not m.get("cluster")
+            and not any(p.exists() for p in COROSYNC_CONFIGS))
+
+
+def read_members() -> dict:
+    """/etc/pve/.members. On a standalone node pmxcfs runs in local mode: there is no
+    cluster block or node list, /etc/pve is always writable and there is no quorum to
+    lose. Such a node gets a one-node list of its own, marked "standalone", so every
+    caller sees the same shape as on a cluster."""
+    try:
+        m = json.loads(MEMBERS_PATH.read_text())
     except (OSError, ValueError) as e:
-        raise Abort(f"cannot read /etc/pve/.members (is this a PVE cluster node?): {e}")
+        raise Abort(f"cannot read {MEMBERS_PATH} (is this a Proxmox VE node?): {e}")
+    if standalone_members(m):
+        name = m["nodename"]
+        m = dict(m, standalone=True, cluster={"name": name, "nodes": 1, "quorate": 1},
+                 nodelist={name: {"id": 1, "online": 1, "ip": node_address(name)}})
+    return m
 
 
 def discover() -> Cluster:
     m = read_members()
-    c = Cluster(name=m.get("cluster", {}).get("name", "?"), local=m["nodename"])
+    c = Cluster(name=m.get("cluster", {}).get("name", "?"), local=m["nodename"], standalone=bool(m.get("standalone")))
     for name, n in m.get("nodelist", {}).items():
         c.nodes[name] = Node(name, n.get("ip", ""), n.get("id", 0), bool(n.get("online")), name == m["nodename"])
     return c
 
 
+def is_standalone() -> bool:
+    try:
+        return bool(read_members().get("standalone"))
+    except Abort:
+        return False
+
+
 def quorum_info() -> dict:
+    if is_standalone():
+        return {"quorate": True, "expected": 1, "total": 1, "quorum": 1, "raw_ok": True, "standalone": True}
     r = sh("pvecm status", timeout=20)
-    q = {"quorate": False, "expected": 0, "total": 0, "quorum": 0, "raw_ok": r.returncode == 0}
+    q = {"quorate": False, "expected": 0, "total": 0, "quorum": 0, "raw_ok": r.returncode == 0, "standalone": False}
     for line in r.stdout.splitlines():
         if line.startswith("Quorate:"):
             q["quorate"] = "Yes" in line
         for key, label in (("expected", "Expected votes:"), ("total", "Total votes:"), ("quorum", "Quorum:")):
             if line.startswith(label):
                 q[key] = int(re.findall(r"\d+", line)[0])
+    return q
+
+
+def topology(q: dict | None = None) -> str:
+    """standalone (one node, no cluster), cluster (quorate) or cluster-no-quorum."""
+    q = quorum_info() if q is None else q
+    if q.get("standalone"):
+        return STANDALONE
+    return QUORATE if q["quorate"] else NO_QUORUM
+
+
+def describe_topology(q: dict, cluster: Cluster) -> str:
+    kind = topology(q)
+    if kind == STANDALONE:
+        return f"standalone node {cluster.local}: no cluster, /etc/pve is writable, nothing to migrate to"
+    votes = f"votes={q['total']}/{q['expected']} quorum={q['quorum']}" if q.get("raw_ok") else "pvecm status failed"
+    if kind == QUORATE:
+        return f"cluster {cluster.name}: quorate, {votes}"
+    return f"cluster {cluster.name}: NOT quorate ({votes}); /etc/pve is read-only"
+
+
+def no_quorum_message(what: str, q: dict) -> str:
+    votes = (f"{q['total']}/{q['expected']} votes, quorum needs {q['quorum']}" if q.get("raw_ok")
+             else "pvecm status failed")
+    return (f"{what} refused: the cluster is not quorate ({votes}), so /etc/pve is read-only and guests "
+            "cannot be migrated. Read-only commands (status, topology, logs, audit, inventory, agents, "
+            "rollout status) still work. Restore quorum first (RUNBOOK.md, 'Working without quorum'); "
+            "pve-maint never lowers expected votes for you.")
+
+
+def require_quorum(what: str, q: dict | None = None) -> dict:
+    """Refuse an action that writes /etc/pve (or migrates) unless the cluster is quorate.
+    A standalone node always passes."""
+    q = quorum_info() if q is None else q
+    if not q["quorate"]:
+        raise Abort(no_quorum_message(what, q))
     return q
 
 
@@ -433,12 +524,19 @@ echo "uptime=$(uptime -p)"
 
 def cmd_status(cfg: dict, cluster: Cluster, runner: Runner) -> int:
     q = quorum_info()
-    out.step(f"cluster {cluster.name}: quorate={q['quorate']} votes={q['total']}/{q['expected']} quorum={q['quorum']}")
+    if q.get("standalone"):
+        out.step(describe_topology(q, cluster))
+    else:
+        out.step(f"cluster {cluster.name}: quorate={q['quorate']} votes={q['total']}/{q['expected']} quorum={q['quorum']}")
+        if not q["quorate"]:
+            out.warn("no quorum: /etc/pve is read-only. Read-only commands work; upgrades, reboots, rollout "
+                     "changes and migrations are refused until quorum is back (RUNBOOK.md, 'Working without quorum')")
     ha = ha_sids()
     for node in cluster.nodes.values():
         reach = runner.probe(node)
         flag = "local" if node.local else ("ssh-ok" if reach else f"ssh-FAIL ({node.note})")
-        out.info(f"{node.name:<12} {node.ip:<15} corosync={'online' if node.online else 'OFFLINE'} {flag}")
+        membership = "standalone" if q.get("standalone") else f"corosync={'online' if node.online else 'OFFLINE'}"
+        out.info(f"{node.name:<12} {node.ip:<15} {membership} {flag}")
         if reach:
             f = node_facts(runner, node)
             out.info(f"    {f.get('pveversion')} kernel {f.get('kernel')} (newest {f.get('newest')}) "
@@ -984,6 +1082,9 @@ def cmd_exec(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Namespa
             jobs.append((node, cmd, f"{node.name} ({g['type']} {args.vmid})"))
     else:
         jobs = [(n, args.cmd, n.name) for n in select_nodes(cfg, cluster, runner)]
+    if args.change and not quorum_info()["quorate"]:
+        out.warn("cluster NOT quorate: /etc/pve is read-only, so commands that change guests or cluster "
+                 "configuration will fail. pve-maint runs exactly what you typed.")
     rc = 0
     for node, cmd, label in jobs:
         out.step(label)
@@ -1072,7 +1173,25 @@ def upgrade_node(cfg: dict, runner: Runner, node: Node) -> bool:
     return True
 
 
+def upgrade_quorum_gate(cfg: dict) -> None:
+    """Package upgrades don't write /etc/pve themselves, but some package scripts do, and a
+    node that lost quorum is usually better fixed first. So a cluster without quorum needs
+    an explicit --allow-no-quorum. Dry runs only report."""
+    q = quorum_info()
+    if q["quorate"]:
+        return
+    if cfg["dry_run"]:
+        out.warn(no_quorum_message("upgrade", q) + " (dry run continues; a real run needs --allow-no-quorum)")
+        return
+    if not cfg["allow_no_quorum"]:
+        raise Abort(no_quorum_message("upgrade", q) + " To upgrade packages anyway, re-run with --allow-no-quorum "
+                    "(packages only: no reboot, no /etc/pve changes by pve-maint).")
+    out.warn("cluster NOT quorate: upgrading packages anyway (--allow-no-quorum). Package scripts that write "
+             "/etc/pve may fail; no node will be rebooted while quorum is lost.")
+
+
 def cmd_upgrade(cfg: dict, cluster: Cluster, runner: Runner) -> int:
+    upgrade_quorum_gate(cfg)
     nodes = select_nodes(cfg, cluster, runner)
     if not confirm(cfg, f"Upgrade packages on {', '.join(n.name for n in nodes)}?"):
         return 1
@@ -1087,6 +1206,8 @@ def cmd_upgrade(cfg: dict, cluster: Cluster, runner: Runner) -> int:
 
 def quorum_safe_without(cluster: Cluster, target: str, cfg: dict) -> tuple[bool, str]:
     q = quorum_info()
+    if q.get("standalone"):
+        return True, "standalone node, no cluster quorum to keep"
     if not q["quorate"]:
         return False, "cluster is not quorate right now"
     online = online_map()
@@ -1172,7 +1293,10 @@ def node_healthy(runner: Runner, node: Node, expect_kernel: str | None) -> bool:
         return False
     if not node.local and not runner.probe(node):
         return False
-    r = runner.run(node, "uname -r; systemctl is-active pve-cluster corosync pvedaemon pveproxy pvestatd | sort -u", 30)
+    # a standalone node runs no corosync
+    services = "pve-cluster pvedaemon pveproxy pvestatd" if runner.cluster.standalone else \
+        "pve-cluster corosync pvedaemon pveproxy pvestatd"
+    r = runner.run(node, f"uname -r; systemctl is-active {services} | sort -u", 30)
     lines = r.stdout.split()
     if r.returncode != 0 or not lines or set(lines[1:]) != {"active"}:
         return False
@@ -1242,7 +1366,16 @@ def reboot_node(cfg: dict, runner: Runner, cluster: Cluster, node: Node, ha: set
     return True
 
 
+def check_migration(cfg: dict, cluster: Cluster) -> None:
+    if cfg["guest_action"] != "migrate":
+        return
+    if cluster.standalone or len(cluster.nodes) < 2:
+        raise Abort("guest_action=migrate needs another node to migrate to, and this is a standalone node. "
+                    "Use --guest-action shutdown (default) or leave.")
+
+
 def cmd_reboot(cfg: dict, cluster: Cluster, runner: Runner) -> int:
+    check_migration(cfg, cluster)
     nodes = select_nodes(cfg, cluster, runner)
     ha = ha_sids()
     out.info(f"rolling reboot order: {' -> '.join(n.name for n in nodes)} (reboot={cfg['reboot']})")
@@ -1344,7 +1477,10 @@ class Ledger:
         the same protocol PVE's own cfs_lock uses. Hold it only for short
         read-modify-write transactions."""
         end = time.time() + timeout
-        self.lockdir.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            self.lockdir.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError as e:
+            raise self.read_only(e) from e
         while True:
             try:
                 self.lockdir.mkdir(mode=0o700)
@@ -1360,6 +1496,8 @@ class Ledger:
                 if time.time() > end:
                     raise Abort("could not acquire the rollout lock (another operator or agent is writing)")
                 time.sleep(0.5)
+            except OSError as e:
+                raise self.read_only(e) from e
         try:
             yield
         finally:
@@ -1367,6 +1505,11 @@ class Ledger:
                 self.lockdir.rmdir()
             except OSError:
                 pass
+
+    def read_only(self, e: OSError) -> Abort:
+        hint = (" /etc/pve is read-only while the cluster is not quorate; nothing was changed."
+                if self.on_pmxcfs else "")
+        return Abort(f"cannot take the rollout lock in {self.lockdir.parent}: {e.strerror or e}.{hint}")
 
     def read_rollout(self, members: set[str] | None = None) -> dict | None:
         try:
@@ -1540,8 +1683,7 @@ def cmd_rollout(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Name
         print_rollout(r, statuses)
         return 0
     if action == "start":
-        if not quorum_info()["quorate"]:
-            raise Abort("cluster is not quorate")
+        require_quorum("rollout start")
         names = cfg["nodes"] or list(cluster.nodes)
         names = [n for n in names if n not in cfg["exclude"]]
         order = [n for n in cfg["order"] if n in names] + [n for n in names if n not in cfg["order"]]
@@ -1587,6 +1729,8 @@ def cmd_rollout(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Name
         if cfg["dry_run"]:
             out.info(f"[dry-run] would {action} {target}")
             return 0
+        if ledger.on_pmxcfs:
+            require_quorum(f"rollout {action}")
         if action == "signoff":
             r = transition(ledger, target, ("awaiting-signoff",), "signed-off", actor, "signed off (manual)",
                            members, signed_off_by=actor)
@@ -1612,6 +1756,8 @@ def cmd_rollout(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Name
         if cfg["dry_run"]:
             out.info(f"[dry-run] would {action} the rollout")
             return 0
+        if ledger.on_pmxcfs:
+            require_quorum(f"rollout {action}")
         with ledger.lock():
             r = ledger.read_rollout(members)
             if not r:
@@ -1648,6 +1794,8 @@ def cmd_agents(cfg: dict, cluster: Cluster, args: argparse.Namespace, user: str)
         if cfg["dry_run"]:
             out.info(f"[dry-run] would request task {task} on {node}")
             return 0
+        if ledger.on_pmxcfs:
+            require_quorum("agents task")
         if not confirm(cfg, f"Request task '{task}' on {node}?"):
             return 1
         d = ledger.requests_dir / node
@@ -1725,6 +1873,8 @@ def cmd_deploy(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Names
         raise Abort("deploy needs --deb path/to/pve-maint_<ver>_all.deb (build it with: make deb)")
     if args.ai_setup and Ledger().rollout_path.exists():
         raise Abort("finish the active rollout before enrolling sandbox hosts")
+    if args.ai_setup and not cfg["dry_run"]:
+        require_quorum("deploy --ai-setup")  # enrollment writes host profiles in /etc/pve
     digest = hashlib.sha256(deb.read_bytes()).hexdigest()
     nodes = select_nodes(cfg, cluster, runner)
     out.info(f"{deb.name} sha256 {digest}")
@@ -1771,6 +1921,28 @@ def cmd_deploy(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Names
 # ----------------------------------------------------------------- cli
 
 
+def cmd_topology(cluster: Cluster) -> int:
+    """Read-only: what kind of Proxmox setup this is and what pve-maint will do here."""
+    q = quorum_info()
+    kind = topology(q)
+    out.step(describe_topology(q, cluster))
+    online = sum(n.online for n in cluster.nodes.values())
+    out.info(f"topology={kind} nodes={len(cluster.nodes)} online={online}")
+    if kind == STANDALONE:
+        out.info("Every command works on this one node. Reboots take its guests down with it "
+                 "(guest action shutdown or leave; migrate needs a second node). No HA, no corosync.")
+    elif kind == QUORATE:
+        out.info("Every command works. Reboots and rollouts keep quorum: a node is only rebooted "
+                 "when the others still form a quorum.")
+    else:
+        out.warn("Read-only commands work (status, topology, logs, audit, inventory, linkevents, agents, "
+                 "rollout status). Refused until quorum is back: reboot, rollout changes, agent tasks, "
+                 "deploy --ai-setup, bootstrap/update --apply. Upgrade needs --allow-no-quorum.")
+        out.warn("pve-maint never runs 'pvecm expected'. Lowering expected votes is a manual, "
+                 "last-resort step: RUNBOOK.md, 'Working without quorum'.")
+    return 0 if q["quorate"] else 1
+
+
 def cmd_config(cfg: dict, sources: dict, user: str) -> int:
     print(f"# effective configuration for user '{user}'")
     for k in DEFAULTS:
@@ -1789,7 +1961,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                                 epilog="Run 'pve_maint.py config' to see effective settings and their source.")
     p.add_argument("command", choices=["status", "logs", "audit", "inventory", "upgrade", "reboot", "run",
                                        "resume", "exec", "config", "rollout", "agents", "deploy",
-                                       "linkevents"])
+                                       "linkevents", "topology"])
     p.add_argument("action", nargs="?", help="rollout: start|status|signoff|reject|retry|skip|pause|resume|abort; "
                                               "agents: [detail <node> | task <node> --task <id> | install-ext --file F]")
     p.add_argument("target", nargs="?", help="rollout signoff/reject/retry/skip: node name")
@@ -1813,6 +1985,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                    help="also upgrade running apt-based containers")
     u.add_argument("--no-include-guests", dest="include_guests", action="store_false", default=None)
     u.add_argument("--no-guest-snapshot", dest="guest_snapshot", action="store_false", default=None)
+    u.add_argument("--allow-no-quorum", dest="allow_no_quorum", action="store_true", default=None,
+                   help="upgrade packages even though the cluster is not quorate (never reboots)")
     r = p.add_argument_group("reboot")
     r.add_argument("--reboot", choices=CHOICES["reboot"])
     r.add_argument("--no-reboot", dest="reboot", action="store_const", const="never")
@@ -1864,13 +2038,16 @@ def main(argv: list[str]) -> int:
         out.open(report_dir / f"{args.command}-{stamp}-{user}.log")
         cluster = discover()
         runner = Runner(cfg, cluster)
+        where = "standalone node" if cluster.standalone else f"cluster {cluster.name}"
         out.info(f"pve-maint {VERSION} '{args.command}' by {user} on {cluster.local} "
-                 f"(cluster {cluster.name}){' [DRY RUN]' if cfg['dry_run'] else ''}")
+                 f"({where}){' [DRY RUN]' if cfg['dry_run'] else ''}")
         overrides = {k: cfg[k] for k, s in sources.items() if s != "default"}
         if overrides:
             out.info(f"non-default settings: {json.dumps(overrides)}")
         if args.command == "status":
             return cmd_status(cfg, cluster, runner)
+        if args.command == "topology":
+            return cmd_topology(cluster)
         if args.command == "logs":
             return cmd_logs(cfg, cluster, runner, report_dir, stamp)
         if args.command == "audit":
@@ -1894,6 +2071,7 @@ def main(argv: list[str]) -> int:
         if args.command == "resume":
             return cmd_resume(cfg, cluster, runner)
         if args.command == "run":
+            check_migration(cfg, cluster)
             rc = cmd_upgrade(cfg, cluster, runner)
             if rc:
                 out.err("upgrade stage failed; not rebooting")

@@ -55,12 +55,27 @@ rollouts are kept in `/etc/pve/priv/pve-maint/archive/`.
 - **Operator rule:** don't reboot nodes by hand during an active rollout.
   Run `make rollout-pause APPLY=1` first.
 
+### Standalone nodes and lost quorum
+- **Standalone node:** the agent runs on a Proxmox host that isn't in a
+  cluster. Its pmxcfs runs in local mode, so the ledger in
+  `/etc/pve/priv/pve-maint` is always writable and the node counts as a
+  one-node cluster that is always quorate. A rollout of that one node works
+  like any other (upgrade, guest shutdown, reboot, verify, sign-off); after
+  boot it doesn't expect `corosync`. There are no peers, so there is no peer
+  watchdog.
+- **Cluster without quorum:** agents keep publishing what they can, take no
+  turn (`waiting - cluster is not quorate right now`) and record no progress.
+  Operator changes (`rollout start`, `signoff`, `pause`, `abort`, ...,
+  `agents task`) are refused with a clear message instead of a write error.
+  `rollout status` and `agents` still read the ledger. Nothing lowers expected
+  votes for you (see RUNBOOK.md, "Working without quorum").
+
 ## Security model
 
 | Threat / concern | Mitigation |
 |---|---|
 | Network attack surface | **None added.** The agent opens no sockets and uses no API tokens or agent-to-agent SSH. Coordination happens only through `/etc/pve/priv/pve-maint`: pmxcfs, replicated by corosync (authenticated and encrypted), root-only `0700`, and not visible through the PVE API or web UI |
-| Split brain / partitions | pmxcfs is read-only without quorum, so no node can claim a turn or record progress unless the cluster is quorate. State changes are atomic under the cluster-wide pmxcfs lock (`/etc/pve/priv/lock`, same protocol as PVE's `cfs_lock`) |
+| Split brain / partitions | pmxcfs is read-only without quorum, so no node can claim a turn or record progress unless the cluster is quorate. State changes are atomic under the cluster-wide pmxcfs lock (`/etc/pve/priv/lock`, same protocol as PVE's `cfs_lock`). A node is only treated as standalone when it has no corosync config at all, so a cluster node that briefly lost its membership is never mistaken for one |
 | Shared state used to run code on all nodes | The ledger holds **state and ids only**. Rollout options come from a fixed, type-checked list, and an unknown key **rejects the whole ledger** (tested: an injected `cmd` option is refused). Task requests carry only a task id that must already exist locally |
 | Malicious or tampered extensions | Extensions are read **only from the node's own** `/etc/pve-maint/agent.d`. Every file and parent directory must be root-owned and not group/world-writable, must not be a symlink, and must match `MANIFEST.sha256` (tested: tampered, unlisted and group-writable files are refused) |
 | Typos that silently change behaviour | Unknown keys reject the entry. Types, ids, intervals (≥30s), timeouts (≤1h), regexes, scopes and severities are all validated |

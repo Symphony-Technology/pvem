@@ -45,6 +45,7 @@ In the interactive shell you never type APPLY or YES. Every change runs as a dry
 
 Other safety rules built into the engine:
 - rolling work handles one node at a time and never reboots a node if that would lose cluster quorum
+- a standalone node (no cluster) works as a one-node cluster; a cluster without quorum runs read-only commands only (see pvem topology)
 - the local node (the one you run on) is always processed last
 - upgrades keep your config files and never remove packages unless explicitly allowed
 - every run is logged per operator in /var/log/pve-maint
@@ -245,10 +246,16 @@ details = "One-screen summary of the cluster: quorum and votes, each node's onli
 examples = ["pvem status", "pvem status NODES=pve-prod1"]
 see_also = ["quorum", "kernels", "pending", "guests"]
 
+[targets.topology]
+details = "Says what kind of Proxmox setup this is and what pvem does there: a standalone node (no cluster, always writable, every command works on that one node), a quorate cluster (everything works) or a cluster without quorum (read-only commands work; reboots, rollout changes, agent tasks, sandbox enrollment and setup are refused, and upgrades need --allow-no-quorum). Exits 1 when the cluster is not quorate. Safe to run any time."
+examples = ["pvem topology"]
+notes = ["pvem never runs pvecm expected. Lowering expected votes is a manual last resort; see RUNBOOK.md, Working without quorum."]
+see_also = ["quorum", "status"]
+
 [targets.quorum]
-details = "Raw `pvecm status` from this node: quorum state, expected/total votes, membership. The cluster needs 2 of 3 votes to make changes; /etc/pve is read-only without quorum."
+details = "The topology summary, then raw `pvecm status` from this node on a clustered node: quorum state, expected/total votes, membership. The cluster needs a majority of votes to make changes; /etc/pve is read-only without quorum. A standalone node has no quorum to lose."
 examples = ["pvem quorum"]
-see_also = ["links", "status"]
+see_also = ["topology", "links", "status"]
 
 [targets.links]
 details = "Corosync link state (knet) as each node sees it. Use it when nodes drop out of the cluster or quorum flaps: every link should be 'connected' on every node."

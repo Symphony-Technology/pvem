@@ -129,9 +129,11 @@ class Snapshot:
             self.name = cluster["name"]
             self.local = m["nodename"]
             self.quorum = {1: "OK", 0: "LOST"}.get(cluster.get("quorate"), "UNKNOWN")
+            self.standalone = bool(m.get("standalone"))
             online = {name: bool(d["online"]) for name, d in m["nodelist"].items()}
         except (pm.Abort, KeyError, TypeError, AttributeError):
             self.name, self.local, self.quorum, online = "unknown", os.uname().nodename, "UNKNOWN", {}
+            self.standalone = False
             self.warnings.append("Cluster membership unavailable")
         ledger = pm.Ledger()
         try:
@@ -160,7 +162,9 @@ class Snapshot:
         self.signed = sum(x.current and x.signed for x in self.nodes)
         self.alerts = sum(len(x.problems) + len(x.failed) + (x.state == "failed") for x in self.nodes if x.current)
         self.online = f"{sum(online.values())}/{n}" if online else "?"
-        self.summary = (f"Quorum {self.quorum}   Online {self.online}   Agents {self.live}/{n}"
+        # a standalone node has no quorum to lose (its pmxcfs is always writable)
+        head = "Standalone node" if self.standalone else f"Quorum {self.quorum}"
+        self.summary = (f"{head}   Online {self.online}   Agents {self.live}/{n}"
                         f"   Signed {self.signed}/{n}   Alerts {self.alerts}")
         try:
             self.jev = "JEV configured" if ai.load_conf().get("jev_url") else "Manual command review"

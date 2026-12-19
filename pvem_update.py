@@ -72,8 +72,8 @@ def show(text):
         print("  | " + "".join(c if c.isprintable() else " " for c in line))
 
 
-def inspect_cluster(target):
-    setup.guard()
+def inspect_cluster(target, preview=False):
+    setup.guard(apply=not preview)
     cluster = pm.discover()
     check(setup.KEY.exists(), "run pvem update on the original signing host")
     pin = setup.sha(setup.public_key(setup.KEY))
@@ -143,7 +143,7 @@ def update(folder, preview):
     print("Fetching main for review ...", flush=True)
     revision = fetch(folder)
     version, notes = release(folder, revision)
-    nodes = inspect_cluster(version)
+    nodes = inspect_cluster(version, preview=preview)
     pending = review(folder, revision, version, notes, nodes, preview)
     if not pending:
         return

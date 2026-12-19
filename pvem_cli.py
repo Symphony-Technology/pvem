@@ -462,16 +462,25 @@ def check_docs(cat: Catalog, docs: Docs) -> int:
 
 
 # ---------------------------------------------------------------- cluster facts (for prompts and completion)
+MEMBERS = Path("/etc/pve/.members")
+COROSYNC_CONFIGS = (Path("/etc/pve/corosync.conf"), Path("/etc/corosync/corosync.conf"))
+
+
 class Cluster:
     def __init__(self) -> None:
         self._guests: tuple[float, list[dict]] = (0.0, [])
         try:
-            m = json.loads(Path("/etc/pve/.members").read_text())
+            m = json.loads(MEMBERS.read_text())
         except (OSError, ValueError):
             m = {}
+        nodelist = m.get("nodelist") or {}
         self.name = (m.get("cluster") or {}).get("name", "?")
-        self.nodes = sorted((m.get("nodelist") or {}).keys())
-        self.online = {k for k, v in (m.get("nodelist") or {}).items() if v.get("online")}
+        if (m.get("nodename") and not nodelist and not m.get("cluster")
+                and not any(p.exists() for p in COROSYNC_CONFIGS)):
+            # standalone node: pmxcfs in local mode lists no cluster and no nodes
+            self.name, nodelist = "standalone", {m["nodename"]: {"online": 1}}
+        self.nodes = sorted(nodelist.keys())
+        self.online = {k for k, v in nodelist.items() if v.get("online")}
         self.local = os.uname().nodename.split(".")[0]
 
     def guests(self) -> list[dict]:

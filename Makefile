@@ -92,10 +92,12 @@ _pvem-files:
 ##@ Cluster overview (read-only)
 status: ## quorum, nodes, kernels, pending updates, reboot-needed, guests
 > $(PM) status $(SEL)
-quorum: ## pvecm status
-> pvecm status
+topology: ## standalone node, quorate cluster or cluster without quorum, and what pvem does there
+> $(PM) topology
+quorum: ## topology, then pvecm status on clustered nodes (standalone nodes have no quorum)
+> $(PM) topology; rc=$$?; if [ -e /etc/pve/corosync.conf ]; then pvecm status; fi; exit $$rc
 links: ## corosync link state as seen from every node
-> $(RUN) 'corosync-cfgtool -n'
+> $(RUN) 'if [ -e /etc/pve/corosync.conf ]; then corosync-cfgtool -n; else echo "standalone node: no corosync links"; fi'
 ha: ## HA manager status
 > ha-manager status
 guests: ## every guest with node and state
