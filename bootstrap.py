@@ -161,8 +161,13 @@ def execute(runner,node,*argv,timeout=180):
     return r.stdout.strip()
 
 
-def guard():
-    check(pm.quorum_info()["quorate"],"cluster lacks quorum")
+def guard(apply=True):
+    # Setup writes the ledger and host profiles in /etc/pve, which is read-only without
+    # quorum. A standalone node is always quorate. A preview only reads, so it continues.
+    q=pm.quorum_info()
+    if not q["quorate"]:
+        check(not apply,pm.no_quorum_message("PVEM setup",q))
+        print("Warning:",pm.no_quorum_message("PVEM setup",q),"Preview only; --apply will refuse.",flush=True)
     check(not pm.Ledger().rollout_path.exists(),"finish the active rollout first")
     if pm.SIGNOFF_POLICY.exists():
         check(json.loads(pm.SIGNOFF_POLICY.read_text())=={"root":["*"]},"custom rollout policy present")
@@ -282,13 +287,14 @@ def main():
         check(KEY.exists(), "update from the original signing host")
     check(args.wait>=0,"wait must be nonnegative")
     os.umask(0o077)
-    guard()
+    guard(args.apply)
     cluster=pm.discover()
     names=args.nodes.split(",") if args.nodes else [cluster.local,*sorted(set(cluster.nodes)-{cluster.local})]
     check(names and len(names)==len(set(names)),"choose distinct nodes")
     runner=pm.Runner({"ssh_timeout":10,"dry_run":not args.apply},cluster)
     pin=sha(public_key(KEY)) if KEY.exists() else None
-    print(f"Cluster {cluster.name}   signing host {cluster.local}   root-only rollout approval")
+    where=f"Standalone node {cluster.local}" if cluster.standalone else f"Cluster {cluster.name}"
+    print(f"{where}   signing host {cluster.local}   root-only rollout approval")
     new_nodes=[]
     for name in names:
         node=cluster.nodes.get(name)

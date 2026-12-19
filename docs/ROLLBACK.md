@@ -1,8 +1,9 @@
-# Rolling back the public-release changes
+# Rolling back changes
 
-The public release changed configuration and documentation, not features (see
-[CHANGELOG.md](../CHANGELOG.md)). This page shows how to get the old behavior
-back, one piece at a time or completely. It holds no real values: keep those in
+Sections 1 to 4 cover the public release, which changed configuration and
+documentation, not features (see [CHANGELOG.md](../CHANGELOG.md)). Section 5
+covers standalone and no-quorum support. This page shows how to get the old
+behavior back, one piece at a time or completely. It holds no real values: keep those in
 a private env file and private notes, never in this repository.
 
 ## 1. Restore your own configuration
@@ -126,3 +127,27 @@ a commit that is on the `main` being fetched.
 
 To go back instead, roll back completely (section 3) and run step 3 from a
 checkout of `pre-release/main`.
+
+## 5. Revert standalone and no-quorum support
+
+This change (see [CHANGELOG.md](../CHANGELOG.md), "Unreleased: standalone
+nodes and clusters without quorum") adds no configuration files, ledger fields
+or package changes, so nothing on the nodes needs cleaning up.
+
+Undo it in Git, then install the reverted code as usual:
+```bash
+git log --oneline --grep 'standalone'      # find the commit (or its merge commit)
+git revert <commit>                        # for a merge commit: git revert -m 1 <merge-commit>
+```
+Then roll the reverted code out with `pvem update` (or `bootstrap.py --apply
+--upgrade`, section 4). After the revert:
+- standalone nodes stop working again (`pvecm status` fails there and agents
+  stop with "not a cluster member");
+- `upgrade` no longer checks quorum, so remove `--allow-no-quorum` from any
+  scripts or `ARGS=` you added: the old code rejects the unknown flag, and an
+  `allow_no_quorum` key in a config file is ignored with a warning;
+- `pvem topology` disappears and `pvem quorum` is plain `pvecm status` again.
+
+To turn off only the upgrade refusal without reverting, set
+`allow_no_quorum = true` in `/etc/pve-maint/config.toml`. Reboots and rollout
+changes still need quorum either way.

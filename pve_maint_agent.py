@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """pve-maint-agent - per-node agent for coordinated rollouts, monitoring and maintenance.
 
-Runs on every cluster node (systemd: pve-maint-agent.service). Each tick it:
+Runs on every cluster node, or on a standalone node (systemd: pve-maint-agent.service).
+Each tick it:
 
   1. runs due extensions from its OWN node:  [[collector]] data collection,
      [[check]] monitoring (alerts on state change), [[task]] maintenance
@@ -12,7 +13,8 @@ Runs on every cluster node (systemd: pve-maint-agent.service). Each tick it:
 Security model (details in AGENT.md):
   * No listening sockets, no API tokens, no agent-to-agent SSH. Coordination is
     only through /etc/pve/priv/pve-maint (pmxcfs: root-only, replicated,
-    read-only without quorum).
+    read-only without quorum). A standalone node's pmxcfs runs in local mode and
+    is always writable; pve_maint.read_members() lists it as a one-node cluster.
   * The shared ledger carries state and ids only - never commands or code.
   * Extensions are read only from the local extension dir. Every file and its
     parent directories must be root-owned and not group/world-writable, and

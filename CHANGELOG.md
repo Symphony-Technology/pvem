@@ -1,5 +1,56 @@
 # Changelog
 
+## Unreleased: standalone nodes and clusters without quorum
+
+pve-maint now detects what it runs on and behaves accordingly. Behavior on a
+quorate cluster is unchanged. To undo this change, see section 5 of
+[docs/ROLLBACK.md](docs/ROLLBACK.md).
+
+### Standalone nodes (one Proxmox host, no cluster)
+- `read_members()` lists a standalone node as a one-node cluster marked
+  `standalone`. A node is standalone only when `/etc/pve/.members` has no
+  cluster and no node list **and** neither `/etc/pve/corosync.conf` nor
+  `/etc/corosync/corosync.conf` exists, so a cluster node with a briefly empty
+  membership is never mistaken for one.
+- `quorum_info()` reports a standalone node as quorate without calling
+  `pvecm` (which fails there).
+- Reboots: no quorum to keep; health checks after boot don't expect
+  `corosync`; `--guest-action migrate` is refused (no second node).
+- Agents start on a standalone node (they used to stop with "not a cluster
+  member") and can run a one-node rollout. `bootstrap.py`, `pvem update`, the
+  dashboard and the interactive shell show the node as standalone.
+
+### Clusters without quorum
+- Read-only commands keep working: `status`, `topology`, `logs`, `audit`,
+  `inventory`, `linkevents`, `agents`, `rollout status`.
+- Refused with a message that says why (instead of a write error):
+  `rollout start|signoff|reject|retry|skip|pause|resume|abort`, `agents task`,
+  `deploy --ai-setup`, `bootstrap.py --apply` and so `pvem update`. Reboots
+  were already refused and still are.
+- `upgrade` (and `run`) now refuse unless you pass the new
+  `--allow-no-quorum` flag (config key `allow_no_quorum`, default false).
+  It upgrades packages only; no node is rebooted without quorum. Dry runs
+  still run and warn.
+- Previews (`bootstrap.py` without `--apply`, `pvem update APPLY=0`) run and
+  warn instead of stopping.
+- `exec --change` warns and runs as typed.
+- The rollout lock reports a read-only `/etc/pve` as an error message instead
+  of a traceback. Agents keep waiting until quorum is back.
+- pve-maint never lowers expected votes (`pvecm expected`). RUNBOOK.md has a
+  new "Working without quorum" section for the manual steps.
+
+### New
+- `pve_maint.py topology` / `pvem topology`: standalone node, quorate cluster
+  or cluster without quorum, and what pve-maint will do there. Exit 1 when the
+  cluster isn't quorate. `pvem quorum` shows it before `pvecm status`, and
+  `pvem links` skips corosync on a standalone node.
+
+### Tests
+- `tests/test_topology.py`: detection, reboot safety, migration, health
+  checks, the upgrade gate, rollout refusals, setup previews, the dashboard,
+  and an agent rollout on a standalone node and a waiting agent without
+  quorum. All synthetic; nothing touches `/etc/pve`.
+
 ## Public release preparation (on top of 2.13.1)
 
 The code and its behavior are those of 2.13.1. This release removes details of

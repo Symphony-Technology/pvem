@@ -2,7 +2,9 @@
 
 This is the manual process `pve_maint.py`
 automates (each step names its command). Run everything as root on
-a cluster node.
+a cluster node. On a standalone node (no cluster) skip the `pvecm` and
+`corosync` steps: there is no quorum to keep and nothing to migrate to.
+`pve_maint.py topology` tells you which case you are in.
 
 ## 0. Know the cluster
 
@@ -115,3 +117,39 @@ Reboot one node at a time, dev first and the node you're working from last.
   `<file>.before-<change>-YYYYMMDD`.
 - Note what changed, with undo steps, in a dated change log kept with your
   private notes.
+
+## Working without quorum
+
+`pve_maint.py topology` exits 1 and `status` warns when the cluster is not
+quorate. `/etc/pve` is then read-only: guests keep running, but you can't
+start, stop or change guests, migrate them, or change cluster configuration,
+and pve-maint refuses its own changes (see README, "Standalone nodes and
+clusters without quorum"). Read-only commands keep working, so start there:
+
+```bash
+pve_maint.py topology               # votes, and what pve-maint will refuse
+pvecm status                        # Expected votes, Total votes, Quorum
+corosync-cfgtool -n                 # are the links up?
+pve_maint.py logs --since "2 hours ago"
+journalctl -u corosync -u pve-cluster -b
+```
+
+Then restore quorum the normal way:
+1. Bring the missing node back (power, network, `systemctl status corosync`
+   on it). Most quorum losses after a reboot are a node or link that didn't
+   come back.
+2. Fix the corosync links: NIC, switch port, MTU, firewall, time sync.
+3. When `pvecm status` shows `Quorate: Yes`, carry on. A stuck agent rollout
+   continues by itself; check it with `pve_maint.py rollout status`.
+
+Last resort, by hand only: `pvecm expected 1` on the surviving node makes it
+quorate alone. pve-maint never runs it. Only do it when you are sure the other
+nodes are powered off and will stay off while you work, and never on two nodes
+at once: two nodes that each think they are the cluster both write `/etc/pve`
+(split brain). It is a runtime change; check `pvecm status` again once the
+other nodes are back.
+
+A two-node cluster has a quorum of 2, so either reboot loses quorum and
+pve-maint won't reboot either node. A QDevice (a small third voter outside the
+cluster) fixes this; see the Proxmox VE documentation on "Corosync External
+Vote Support".
