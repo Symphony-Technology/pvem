@@ -134,6 +134,17 @@ def chat(vm, req, policy, control, deadline, stopping):
             proc.wait(timeout=10)
 
 
+def local_policy_allows(provider):
+    """A remote request never exceeds the site's own pvem policy. Checked before the launch is
+    reserved, so a refusal leaves no fenced launch behind. An unsafe or invalid policy refuses."""
+    import pvem_policy
+    try:
+        eff, _ = pvem_policy.load()
+        pvem_policy.require_member(eff, "ai_sandbox", "tools", provider, "a Crescendo paired chat")
+    except pvem_policy.PolicyError:
+        require(False)
+
+
 def lifecycle(req, policy, row, control, stopping):
     import pvem_ai as ai
 
@@ -173,6 +184,7 @@ def supervise(control, db, stopping):
         require(req["op"] == "start")
         vm_chat.validate(req)
         policy, row = vm_chat.authorize(req)
+        local_policy_allows(req["provider"])
         reserve(db, req)
         control.sendall(b"reserved")
         lifecycle(req, policy, row, control, stopping)

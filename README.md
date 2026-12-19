@@ -279,6 +279,7 @@ checks.d/*.toml           drop-in audit checks / log patterns
 RUNBOOK.md                the manual process
 EXTENDING.md              how to add targets, checks, patterns
 .env.example              environment variables (copy to .env, never commit it)
+pvem_policy.py            feature policies: pvem policy show|check|edit (docs/POLICY.md)
 ```
 
 ## Standalone nodes and clusters without quorum
@@ -424,6 +425,33 @@ nothing else. The VM can reach only the AI providers (domain allow-list proxy), 
 and asks for pvem targets through its own MCP server, and asks for approval before changes. It is
 destroyed when the chat ends. Setup: `pvem ai-image APPLY=1`, then `pvem ai-login TOOL=claude APPLY=1`
 (or `ai-key`). Monitoring: `agent.d.examples/30-ai-sandbox.toml.example`. Design: `pvem doc ai-sandbox`.
+
+## Feature policies (`pvem policy`)
+
+A feature policy says what operators, config files and remote requests may choose, and can lock a
+value. The first settings cover the AI sandbox: `ai_sandbox.permission_mode` (`manual`, the default,
+or `bypass`) and `ai_sandbox.tools`. Without a policy file nothing changes.
+
+```bash
+pvem policy                     # effective policy and where each value comes from
+pvem policy edit                # cluster policy in $EDITOR (nano by default); installed only if valid
+pvem policy edit --node         # this node's layer, which can only narrow the cluster policy
+pvem ai MODE=bypass             # only where the policy allows it
+```
+
+```toml
+# /etc/pve/priv/pve-maint/policy.toml
+version = 1
+
+[ai_sandbox.permission_mode]
+value = "manual"
+locked = true
+reason = "site rule: AI tools ask before every command"
+```
+
+A locked value wins over config files, `MODE=` and Crescendo requests; anything outside the policy is
+refused before a VM is created. Bypass applies only inside the throw-away VM: cluster changes always
+need your yes. Design, precedence, audit and the plan for signed cloud policies: [docs/POLICY.md](docs/POLICY.md).
 
 ## Automatic AI sandbox setup (2.8.0+)
 

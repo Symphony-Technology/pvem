@@ -692,8 +692,8 @@ see_also = ["ai-hosts", "ai-image", "ai-login"]
 
 [targets.ai]
 details = "Press Enter for the recommended host, type another available number or host name, or type q to cancel. NODE=host skips the chooser. PVEM checks template readiness, available slots, storage and RAM. It prefers a stored credential for the requested tool, then complete metrics and lower average slot, CPU and projected RAM usage. The configured default breaks ties. PVEM builds a fresh VM from its local sandbox image, puts your stored sign-in or API key into it, and connects your terminal to Claude Code (TOOL=claude, default) or Codex (TOOL=codex) and nothing else: there is no shell behind the chat. The assistant reads the cluster and asks to run pvem targets through the pvem MCP server inside the VM; each request pauses the chat and shows you what would run, why, and for changes the dry run. Reads follow the configured automatic read policy. When the chat ends the VM is destroyed: a refreshed sign-in is sealed back into the vault first, and the session's security events are kept in /var/log/pve-maint/ai-sessions/ on the sandbox's node."
-examples = ["pvem ai", "pvem ai codex", "pvem ai codex NODE=pve-prod2", "/ai codex NODE=pve-prod2   (inside the pvem shell)"]
-notes = ["Needs an interactive terminal. Building the VM takes about half a minute.", "Reads follow auto_read. Automatic diagnostic commands require both local and jev approval. See ai-jev and the ai-sandbox topic.", "Both tools are fixed to ask before every file edit or command (managed settings the AI user cannot change); bypass and auto modes are disabled.", "Destructive targets, free-form commands (exec, guest-exec) and anything touching secrets are refused without asking you. Every request and decision is logged to /var/log/pve-maint/ai-requests.log.", "Terminal sequences that could reach beyond the screen (clipboard writes OSC 52, OSC 1337, DCS) are filtered out of the chat.", "Ctrl-C goes to the chat; leaving the chat (/exit, or Ctrl-D in Codex) ends the session."]
+examples = ["pvem ai", "pvem ai codex", "pvem ai codex NODE=pve-prod2", "pvem ai MODE=bypass   (only where pvem policy allows it)", "/ai codex NODE=pve-prod2   (inside the pvem shell)"]
+notes = ["Needs an interactive terminal. Building the VM takes about half a minute.", "Reads follow auto_read. Automatic diagnostic commands require both local and jev approval. See ai-jev and the ai-sandbox topic.", "By default both tools ask before every file edit or command (managed settings the AI user cannot change); bypass and auto modes are disabled. pvem policy can allow or lock MODE=bypass; the pvem approval gate for cluster changes applies in every mode.", "MODE=bypass works only when pvem policy allows it, and a locked policy refuses any other MODE before a VM is created.", "Destructive targets, free-form commands (exec, guest-exec) and anything touching secrets are refused without asking you. Every request and decision is logged to /var/log/pve-maint/ai-requests.log.", "Terminal sequences that could reach beyond the screen (clipboard writes OSC 52, OSC 1337, DCS) are filtered out of the chat.", "Ctrl-C goes to the chat; leaving the chat (/exit, or Ctrl-D in Codex) ends the session."]
 see_also = ["ai-status", "ai-login", "ai-image", "ai-sandbox"]
 
 [targets.ai-status]
@@ -755,6 +755,33 @@ summary = "which assistant: claude (default) or codex"
 details = "claude = Claude Code, codex = OpenAI Codex CLI. 'pvem ai codex' is the same as 'pvem ai TOOL=codex'."
 examples = ["TOOL=codex"]
 
+[params.MODE]
+summary = "AI sandbox permission mode: manual (default, the tool asks before each command) or bypass"
+details = "Allowed only within pvem policy: with no policy file only manual is possible, exactly as before policies existed. A locked policy refuses any other value before a VM is created. Taken from the command line only, never from the environment."
+examples = ["MODE=bypass"]
+
+[params.LAYER]
+summary = "which policy layer policy-edit changes: cluster (default) or node"
+details = "cluster = /etc/pve/priv/pve-maint/policy.toml, replicated to every node and only writable with quorum. node = /etc/pve-maint/policy.toml on this node, which can only narrow the cluster policy."
+examples = ["LAYER=node"]
+
+[targets.policy]
+details = "Shows the effective feature policy: for each setting its value, what may be chosen, whether it is locked, and which layers it came from (built-in default < cluster policy < node policy). With no policy files every feature behaves as built in. An unsafe or invalid file is reported here and makes the features it governs refuse to start (fail closed). Read-only. `pvem policy show --json` gives the same as JSON."
+examples = ["pvem policy", "pvem policy show --json"]
+notes = ["Policy settings today: ai_sandbox.permission_mode (manual | bypass) and ai_sandbox.tools (claude, codex). The [maintenance], [updates] and [crescendo] sections are reserved and rejected until they are enforced.", "Design, precedence and the plan for signed cloud policies: docs/POLICY.md."]
+see_also = ["policy-edit", "policy-check", "ai"]
+
+[targets.policy-check]
+details = "Validates the installed policy layers, or one file with FILE=, and changes nothing. Exits 1 with the reason when a file is unsafe (not root-owned, writable by group or others, a symlink), not valid TOML, uses an unknown section or setting, or when the cluster and node layers leave a setting with no allowed value."
+examples = ["pvem policy-check", "pvem policy-check FILE=/root/policy.toml", "pvem policy check"]
+see_also = ["policy", "policy-edit"]
+
+[targets.policy-edit]
+details = "Opens a private copy of the policy in $VISUAL, else $EDITOR, else nano, else vi. When the editor exits, pvem validates the file together with the other layer and shows the resulting effective policy. On an error you can edit again or discard. Only a valid file you confirm is installed, atomically and root-only; if someone else changed the policy meanwhile, nothing is installed. Each install is recorded in /var/log/pve-maint/policy.log (who, when, layer, old and new SHA-256). The cluster layer needs quorum."
+examples = ["pvem policy edit", "pvem policy edit --node", "EDITOR=vim pvem policy-edit LAYER=node"]
+notes = ["New AI sessions use the new policy; a running session keeps the settings it started with."]
+see_also = ["policy", "policy-check"]
+
 [topics.ai-sandbox]
 title = "The AI sandbox: how it is built and why it is safe to use"
 body = """
@@ -788,8 +815,9 @@ the command gate: pvem's own rules hard-deny dangerous commands and secret paths
 plain read-only diagnostics; jev on Cloudflare (pvem ai-jev) rates every command too. It runs on
 its own only when both say low, inside a read-only sandbox without network; otherwise it waits
 for you with both verdicts shown. Destructive targets, free-form commands and secrets are refused without asking. Every
-request is logged to /var/log/pve-maint/ai-requests.log. Both tools are fixed to ask you before
-every file edit and command inside the VM; bypass and auto modes are disabled.
+request is logged to /var/log/pve-maint/ai-requests.log. By default both tools ask you before
+every file edit and command inside the VM; bypass and auto modes are disabled. A cluster or node
+policy can allow or lock bypass mode instead (`pvem doc policy`); cluster changes still need your yes.
 
 Signing in. Credentials live in the vault (systemd-creds) on the sandbox's node and are put
 into each VM while it is built:

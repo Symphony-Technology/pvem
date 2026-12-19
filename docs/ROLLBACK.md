@@ -2,7 +2,7 @@
 
 Sections 1 to 4 cover the public release, which changed configuration and
 documentation, not features (see [CHANGELOG.md](../CHANGELOG.md)). Section 5
-covers standalone and no-quorum support. This page shows how to get the old
+covers standalone and no-quorum support, section 6 feature policies. This page shows how to get the old
 behavior back, one piece at a time or completely. It holds no real values: keep those in
 a private env file and private notes, never in this repository.
 
@@ -151,3 +151,30 @@ Then roll the reverted code out with `pvem update` (or `bootstrap.py --apply
 To turn off only the upgrade refusal without reverting, set
 `allow_no_quorum = true` in `/etc/pve-maint/config.toml`. Reboots and rollout
 changes still need quorum either way.
+
+## 6. Revert feature policies
+
+Without a policy file, policies change nothing, so the quickest way back is to
+remove the files (keep a copy first):
+```bash
+pvem policy                                     # what is in force and where
+cp /etc/pve/priv/pve-maint/policy.toml /root/policy-cluster.toml.bak   # if present
+rm /etc/pve/priv/pve-maint/policy.toml          # cluster layer (needs quorum)
+rm /etc/pve-maint/policy.toml                   # node layer, on each node that has one
+pvem policy                                     # "No policy files"
+```
+New AI sessions then use the image's settings again (manual mode, both tools).
+Running sessions keep the settings they started with.
+
+To remove the code, revert it in Git and roll it out as usual:
+```bash
+git log --oneline --grep 'policy'
+git revert <commit>                        # for a merge commit: git revert -m 1 <merge-commit>
+```
+After the revert:
+- `pvem policy`, `policy-check` and `policy-edit` disappear, and `pvem ai`
+  rejects `MODE=` / `--mode`; remove them from scripts first.
+- A `permission_mode` key in `/etc/pve/pve-maint-ai.toml` is ignored; delete it.
+- Leftover policy files are ignored by the old code. Delete them anyway, so a
+  later upgrade doesn't pick up a policy nobody remembers.
+- `/var/log/pve-maint/policy.log` can be kept as a record or deleted.

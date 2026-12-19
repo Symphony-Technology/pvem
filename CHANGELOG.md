@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased: feature policies (AI sandbox first)
+
+Agent-side policies say what operators, config files and remote requests may
+choose for a feature, and can lock a value. With no policy file nothing
+changes. Design: [docs/POLICY.md](docs/POLICY.md). To undo this change, see
+section 6 of [docs/ROLLBACK.md](docs/ROLLBACK.md).
+
+### New
+- `pvem_policy.py` and `pvem policy`: cluster policy in
+  `/etc/pve/priv/pve-maint/policy.toml` (replicated, root-only, read-only
+  without quorum) and an optional node policy in `/etc/pve-maint/policy.toml`
+  that can only narrow it. Root-owned regular files only; an unsafe or invalid
+  file fails closed.
+- Settings: `ai_sandbox.permission_mode` (`manual` | `bypass`, built-in
+  `manual` only) and `ai_sandbox.tools` (`claude`, `codex`). Each can have a
+  default, an allowed list, a lock and a reason. `[maintenance]`, `[updates]`
+  and `[crescendo]` are reserved and rejected until they are enforced.
+- `pvem ai MODE=manual|bypass` (`pvem_ai.py session --mode`). A mode or tool
+  outside the policy is refused before any VM exists. A config value
+  (`permission_mode` in `/etc/pve/pve-maint-ai.toml`) outside the policy is
+  ignored with a note. A locked policy wins over both.
+- When a policy file is in force, each session installs Claude Code and Codex
+  managed settings rendered for the chosen mode into the disposable VM and
+  reads them back by SHA-256. `bypass` = Claude Code `bypassPermissions`
+  (auto mode still disabled) and Codex approval policy `never`. The pvem
+  approval gate for cluster changes is the same in every mode.
+- Crescendo: handoff chats take their mode from local policy and can't choose
+  one; paired text chats are refused before the launch is reserved when the
+  provider isn't in `ai_sandbox.tools`.
+- `pvem policy check [FILE]` / `pvem policy-check FILE=` validates without
+  changing anything.
+- `pvem policy edit [--node]` / `pvem policy-edit LAYER=node` opens a private
+  copy in `$VISUAL`, `$EDITOR`, nano or vi, validates it with the other layer
+  on save, offers to edit again or discard, and installs only a valid file you
+  confirm: atomically, under the cluster lock, only if nobody changed it
+  meanwhile, and read back. Installs are logged to
+  `/var/log/pve-maint/policy.log` (login, layer, old and new SHA-256, no
+  contents). Session decisions go to the AI request log with the policy hash.
+
+### Tests
+- `tests/test_policy.py`: parsing, layering, locks and conflicts, refusals,
+  byte-for-byte rendering of today's settings, bypass rendering, unsafe files,
+  the editor flow with a fake editor (install, discard, edit again, conflicts,
+  concurrent change, no terminal, quorum), session refusals before any VM,
+  settings read-back, and the paired-chat check before reservation.
+
 ## Unreleased: standalone nodes and clusters without quorum
 
 pve-maint now detects what it runs on and behaves accordingly. Behavior on a
