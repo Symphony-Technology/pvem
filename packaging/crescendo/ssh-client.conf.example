@@ -1,0 +1,36 @@
+# Per-site file for system OpenSSH. Replace the example host and both key paths.
+# Use ssh -F with this file, never globally override a PVE host or cluster default.
+Host cw-lab-reader
+    HostName pve.example.invalid
+    User pvem-bridge
+    IdentityFile ~/.ssh/cw-lab-reader
+    RequestTTY no
+    BatchMode yes
+
+Host cw-lab-chat
+    HostName pve.example.invalid
+    User replace-with-named-operator
+    IdentityFile ~/.ssh/cw-lab-chat
+    RequestTTY yes
+
+Host cw-paired
+    User pvem-bridge
+    RequestTTY no
+
+Host cw-lab-reader cw-lab-chat cw-paired
+    KexAlgorithms mlkem768x25519-sha256
+    StrictHostKeyChecking yes
+    UserKnownHostsFile ~/.ssh/cw-lab-known-hosts
+    GlobalKnownHostsFile none
+    UpdateHostKeys no
+    VerifyHostKeyDNS no
+    IdentitiesOnly yes
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PreferredAuthentications publickey
+    ForwardAgent no
+    ForwardX11 no
+    ClearAllForwardings yes
+    ControlMaster no
+    ControlPath none
+    ControlPersist no

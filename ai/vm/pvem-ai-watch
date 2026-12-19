@@ -1,0 +1,186 @@
+#!/usr/bin/python3 -I
+"""pvem-ai-watch: security events inside the AI sandbox VM since the last run (root only).
+
+Run by the host (pve-maint agent on the sandbox's node) through the QEMU guest agent; the VM
+itself has no way to send anything out. Prints one event per line: "<SEV> <text>", SEV in
+HIGH/MED/LOW. Nothing printed = nothing new. '--all' prints every event of this VM's life
+(events.log), for the record kept on the node when the session ends. '--baseline' records the
+known-good state (run at image build). Note: an attacker who became root inside the VM could silence this; the host-side
+firewall log check is the part that can't be tampered with from inside.
+"""
+import glob, hashlib, json, os, pwd, re, subprocess, sys
+
+ST = "/var/lib/pvem-ai-root"
+WATCHED = ["/usr/local/bin", "/usr/local/sbin", "/etc/claude-code", "/etc/codex", "/etc/squid",
+           "/etc/nftables.conf", "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/ssh/authorized_keys",
+           "/etc/passwd", "/etc/group", "/etc/shadow", "/etc/sudoers", "/etc/sudoers.d", "/etc/profile.d",
+           "/etc/apt/apt.conf.d", "/etc/sysctl.d", "/etc/systemd/system", "/etc/cron.d", "/etc/ld.so.preload"]
+
+
+def sh(cmd: list[str]) -> str:
+    return subprocess.run(cmd, capture_output=True, text=True, errors="replace").stdout
+
+
+def files() -> dict[str, str]:
+    out = {}
+    for w in WATCHED:
+        paths = [w] if os.path.isfile(w) else [p for p in glob.glob(w + "/**", recursive=True) if os.path.isfile(p)]
+        for p in paths:
+            try:
+                out[p] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+            except OSError:
+                pass
+    return out
+
+
+try:
+    AI_UID = str(pwd.getpwnam("ai").pw_uid)
+except KeyError:
+    AI_UID = "?"
+
+
+def listeners() -> set[str]:
+    s = set()
+    for line in sh(["ss", "-Htulnp"]).splitlines():
+        f = line.split()
+        if len(f) >= 5:
+            proc = re.search(r'"([^"]+)"', line)
+            port = f[4].rsplit(":", 1)[-1]
+            if f[0] == "udp" and port.isdigit() and int(port) >= 32768:
+                port = "ephemeral"            # client sockets (e.g. the proxy's DNS) get a new port each boot
+            local = "loopback" if f[4].startswith(("127.", "[::1]")) else "any"
+            s.add(f"{f[0]} {local}:{port} {proc.group(1) if proc else '?'}")
+    return s
+
+
+def suid() -> set[str]:
+    return set(sh(["find", "/", "-xdev", "-type", "f", "-perm", "/6000"]).split())
+
+
+def load(name, default):
+    try:
+        return json.load(open(os.path.join(ST, name)))
+    except (OSError, ValueError):
+        return default
+
+
+def save(name, data) -> None:
+    tmp = os.path.join(ST, name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, os.path.join(ST, name))
+
+
+def clean(s: str) -> str:
+    return "".join(c if c.isprintable() else "?" for c in s)[:220]
+
+
+def main() -> int:
+    os.makedirs(ST, mode=0o700, exist_ok=True)
+    if "--baseline" in sys.argv:
+        save("baseline.json", {"files": files(), "listeners": sorted(listeners()), "suid": sorted(suid())})
+        print("baseline recorded")
+        return 0
+    if "--all" in sys.argv:
+        try:
+            sys.stdout.write(open(os.path.join(ST, "events.log"), errors="replace").read())
+        except OSError:
+            pass
+        return 0
+    base = load("baseline.json", None)
+    state = load("state.json", {"cursor": None, "squid": 0, "open": []})
+    events: list[tuple[str, str]] = []
+    # 1 journal: firewall drops, privilege escalation, ssh, account changes
+    cmd = ["journalctl", "-o", "json", "-q", "--no-pager", "--show-cursor"]
+    cmd += ["--after-cursor", state["cursor"]] if state["cursor"] else ["-b"]   # fresh VM: this boot
+    out = sh(cmd)
+    for line in out.splitlines():
+        if line.startswith("-- cursor: "):
+            state["cursor"] = line[11:].strip()
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        msg, ident = str(e.get("MESSAGE", "")), str(e.get("SYSLOG_IDENTIFIER", ""))
+        kv = dict(re.findall(r"(DST|DPT|PROTO|UID)=(\S+)", msg))
+        if "pvem-ai-bypass " in msg:
+            who = "the AI user" if kv.get("UID") == AI_UID else f"uid {kv.get('UID', '?')}"
+            events.append(("HIGH", f"{who} tried to connect around the proxy: {kv.get('PROTO','?')} to {kv.get('DST','?')}:{kv.get('DPT','?')}"))
+        elif "pvem-ai-blocked " in msg:
+            events.append(("MED", f"blocked outbound connection (uid {kv.get('UID','?')}): {kv.get('PROTO','?')} to {kv.get('DST','?')}:{kv.get('DPT','?')}"))
+        elif "pvem-ai-in-blocked " in msg:
+            events.append(("LOW", f"blocked inbound connection to port {kv.get('DPT','?')}"))
+        elif ident in ("sudo", "su", "pkexec") and e.get("_UID") != "0":
+            events.append(("HIGH", f"privilege escalation attempt ({ident}): {clean(msg)}"))
+        elif ident in ("sshd", "sshd-session") and re.search(r"Failed|Invalid user|refused|not allowed|maximum authentication", msg):
+            events.append(("HIGH", f"ssh: {clean(msg)}"))
+        elif ident in ("useradd", "usermod", "groupadd", "userdel", "passwd", "chpasswd"):
+            events.append(("HIGH", f"account change ({ident}): {clean(msg)}"))
+        elif ident == "kernel" and re.search(r"segfault|general protection|BUG:|Oops", msg):
+            events.append(("MED", f"kernel: {clean(msg)}"))
+    # 2 squid: web access refused by the allow-list
+    log = "/var/log/squid/access.log"
+    try:
+        size = os.path.getsize(log)
+        off = state["squid"] if state["squid"] <= size else 0
+        denied: dict[str, int] = {}
+        with open(log, errors="replace") as f:
+            f.seek(off)
+            for line in f:
+                p = line.split()
+                if len(p) > 6 and "DENIED" in p[3]:
+                    host = re.sub(r"^[a-z]+://", "", p[6]).split("/")[0]
+                    denied[host] = denied.get(host, 0) + 1
+            state["squid"] = f.tell()
+        for host, n in sorted(denied.items()):
+            events.append(("MED", f"web access refused by the allow-list: {clean(host)} ({n}x)"))
+    except OSError:
+        pass
+    # 3 state compared with the image's baseline (reported once while it persists)
+    now_open: list[str] = []
+    if base:
+        cur = files()
+        for p in sorted(set(cur) | set(base["files"])):
+            if cur.get(p) != base["files"].get(p):
+                what = "new" if p not in base["files"] else "removed" if p not in cur else "changed"
+                now_open.append(f"HIGH protected file {what}: {p}")
+        for l in sorted(listeners() - set(base["listeners"])):
+            now_open.append(f"HIGH new listening socket: {clean(l)}")
+        for p in sorted(suid() - set(base["suid"])):
+            now_open.append(f"HIGH new setuid/setgid file: {p}")
+    try:
+        ai = pwd.getpwnam("ai")
+        for p in (f"/var/spool/cron/crontabs/ai", f"{ai.pw_dir}/.config/systemd/user", "/var/lib/systemd/linger/ai"):
+            if os.path.exists(p):
+                now_open.append(f"HIGH persistence by the AI user: {p}")
+        procs = sh(["ps", "-u", "ai", "-o", "comm="]).split()
+        if procs and "sshd-session" not in procs and "sshd" not in procs:
+            stray = sorted(set(procs) - {"systemd", "(sd-pam)"})
+            if stray:
+                now_open.append(f"MED AI-user processes running with no session open: {' '.join(stray)[:150]}")
+    except KeyError:
+        pass
+    for item in now_open:
+        if item not in state["open"]:
+            sev, _, text = item.partition(" ")
+            events.append((sev, text))
+    state["open"] = now_open
+    save("state.json", state)
+    order = {"HIGH": 0, "MED": 1, "LOW": 2}
+    counts: dict[tuple[str, str], int] = {}
+    for e in events:                       # SYN retries etc.: one line with a count
+        counts[e] = counts.get(e, 0) + 1
+    events = [(sev, text if n == 1 else f"{text} ({n}x)") for (sev, text), n in counts.items()]
+    events.sort(key=lambda e: order[e[0]])
+    if events:
+        stamp = subprocess.run(["date", "+%H:%M:%S"], capture_output=True, text=True).stdout.strip()
+        with open(os.path.join(ST, "events.log"), "a") as f:
+            f.writelines(f"{stamp} {sev} {text}\n" for sev, text in events)
+    for sev, text in events:
+        print(f"{sev} {text}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

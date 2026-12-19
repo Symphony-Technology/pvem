@@ -1,0 +1,6 @@
+{
+  "host": "pve.example.invalid",
+  "port": 8006,
+  "reader": "pvem-read@pve!inventory",
+  "executor": "pvem-provision@pve!clones"
+}

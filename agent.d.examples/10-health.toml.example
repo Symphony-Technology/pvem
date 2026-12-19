@@ -1,0 +1,107 @@
+# Example agent extensions. To enable on a node:
+#   cp 10-health.toml.example /etc/pve-maint/agent.d/10-health.toml
+#   pve-maint-agent validate && pve-maint-agent manifest
+# (or from the coordinator: make agent-ext-install FILE=... NODES=... APPLY=1)
+#
+# Every command runs in its own transient systemd unit:
+#   sandbox = "strict"    unprivileged dynamic user, read-only system, no devices, no caps
+#   sandbox = "readonly"  (default) root, but read-only filesystem, no reboot/module/time caps
+#   sandbox = "none"      full root - only if allow_unsandboxed = true in that node's agent.toml
+# network = false (default) gives the command no network at all.
+
+# ---- monitoring checks (alert on pass->fail; signoff=true also gates rollouts)
+[[check]]
+id = "pve-services"
+title = "Core PVE services not all active"
+cmd = "systemctl is-active pve-cluster corosync pvedaemon pveproxy pvestatd"
+interval = 60
+severity = "high"
+signoff = true
+
+[[check]]
+id = "quorum"
+title = "Cluster not quorate"
+cmd = "pvecm status | grep -q '^Quorate:.*Yes'"
+interval = 60
+severity = "high"
+signoff = true
+
+[[check]]
+id = "dns"
+title = "DNS resolution failing"
+cmd = "getent hosts deb.debian.org"
+network = true
+interval = 300
+severity = "high"
+signoff = true
+fix = "check /etc/resolv.conf (pvesh set /nodes/<node>/dns)"
+
+[[check]]
+id = "time-sync"
+title = "Clock not NTP-synchronised"
+cmd = "timedatectl show -p NTPSynchronized --value"
+fail_when = "nomatch"
+pattern = "^yes$"
+interval = 600
+severity = "med"
+
+[[check]]
+id = "zfs-health"
+title = "ZFS pool not healthy"
+cmd = "command -v zpool >/dev/null || exit 0; zpool status -x | grep -v 'all pools are healthy'"
+fail_when = "output"
+interval = 300
+severity = "high"
+
+[[check]]
+id = "failed-units"
+title = "Failed systemd units"
+cmd = "systemctl --failed --no-legend --plain"
+fail_when = "output"
+interval = 300
+severity = "med"
+
+[[check]]
+id = "root-fs-space"
+title = "Root filesystem above 85%"
+cmd = "df --output=pcent / | tail -1 | tr -dc 0-9"
+fail_when = "match"
+pattern = "^(8[6-9]|9[0-9]|100)$"
+interval = 600
+severity = "med"
+
+[[check]]
+id = "guest-dns"
+title = "DNS failing inside a container"
+scope = "guest"
+cmd = "getent hosts deb.debian.org >/dev/null"
+interval = 600
+severity = "low"
+
+# ---- data collection (stored in state_dir/collect; publish=true shares a summary)
+[[collector]]
+id = "uptime-load"
+cmd = "cat /proc/loadavg; uptime -p"
+interval = 300
+sandbox = "strict"
+publish = true
+
+[[collector]]
+id = "zpool-usage"
+cmd = "command -v zpool >/dev/null && zpool list -H -o name,size,alloc,free,cap,health || true"
+interval = 900
+publish = true
+
+[[collector]]
+id = "pending-updates"
+cmd = "apt list --upgradable 2>/dev/null | grep -vc '^Listing'"
+interval = 3600
+publish = true
+
+# ---- maintenance tasks (interval = 0: only on request via `make task-run`)
+[[task]]
+id = "apt-refresh"
+title = "Refresh apt package lists"
+cmd = "apt-get update -qq"
+network = true
+sandbox = "none"   # writes /var/lib/apt: needs allow_unsandboxed = true on that node

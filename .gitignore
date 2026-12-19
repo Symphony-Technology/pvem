@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+dist/
+.claude/
+
+# local environment and secrets: never commit
+.env
+.env.*
+!.env.example
+*.env

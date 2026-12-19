@@ -1,0 +1,44 @@
+---
+- name: Validate the reviewed inventory on the controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require a single declared guest and a read-only invocation
+      ansible.builtin.assert:
+        that:
+          - ansible_check_mode
+          - groups.get('crescendo_guest', []) | length == 1
+          - groups.get('all', []) | length == 1
+          - groups['crescendo_guest'][0] not in ['localhost', '127.0.0.1', '::1']
+        quiet: true
+        fail_msg: Supply one approved guest and use check mode.
+
+- name: Confirm identity and Linux readiness
+  hosts: crescendo_guest
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_ssh_args: "-o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o ControlMaster=no -o ControlPath=none"
+    identity_path: /etc/machine-id
+  pre_tasks:
+    - name: Check the target again before opening SSH
+      ansible.builtin.assert:
+        that:
+          - ansible_check_mode
+          - groups.get('all', []) | length == 1
+          - groups.get('crescendo_guest', []) == [inventory_hostname]
+          - ansible_connection == 'ssh'
+          - ansible_user is defined and ansible_user is string
+          - ansible_user is match('^[a-z_][a-z0-9_-]{0,31}$') and ansible_user != 'root'
+          - not (ansible_become | default(false) | bool)
+          - identity_path == '/etc/machine-id'
+          - approved_machine_sha256 is defined and approved_machine_sha256 is string
+          - approved_machine_sha256 is match('^[0-9a-f]{64}$')
+        quiet: true
+      no_log: true
+  tasks:
+    - name: Run only the fixed readiness checks
+      ansible.builtin.import_tasks: readiness-tasks.yml

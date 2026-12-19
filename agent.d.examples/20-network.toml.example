@@ -1,0 +1,18 @@
+# Network monitoring for the pve-maint agent. To enable:
+#   pvem agent-ext-install FILE=<copy of this file named 20-network.toml> NODES=... APPLY=1 YES=1
+#
+# nic-link-drop fails while a physical NIC link-down is in the last 130 seconds of the
+# kernel log, so every drop gives one pass->fail transition = one alert (journal, agent-status,
+# and email if alert_mail is set). Bridges, taps, veths and NetBird (wt*) are ignored.
+# To see whether a drop hit several nodes at once (switch/power), run: pvem link-events
+
+[[check]]
+id = "nic-link-drop"
+title = "A physical network link went down in the last 2 minutes"
+cmd = "journalctl -k --since -130s -q --no-pager | grep -iE ': (nic |)(copper |)link is down' | grep -vE ' (tap|veth|fwbr|fwpr|fwln|vmbr|wt)[^ ]*: ' || true"
+fail_when = "output"
+interval = 60
+timeout = 20
+sandbox = "readonly"
+severity = "high"
+fix = "pvem link-events - several nodes in the same second = shared switch or its power; one node = that node's cable, switch port or NIC"

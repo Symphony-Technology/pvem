@@ -1,0 +1,831 @@
+# pvem documentation: targets, parameters and topics.
+#
+# Shipped with the package in /usr/share/pve-maint/docs.d. Add or override entries in
+# /etc/pve-maint/docs.d/*.toml (site) or ~/.config/pve-maint/docs.d/*.toml (you):
+# later files override earlier ones field by field. Every target in the Makefile and in
+# targets.d drop-ins should have an entry here; `pvem doc --check` (and `make check`)
+# reports the ones that don't.
+#
+# [targets.<name>]  summary (optional: defaults to the Makefile's "## " text), details,
+#                   examples = [...], notes = [...], see_also = [...],
+#                   params = { PARAM = "what it means for this target" },
+#                   confirm = "question asked by the interactive shell before running"
+# [params.<NAME>]   summary, details, example
+# [topics.<name>]   title, and body (text) or file (a .md next to the Makefile or in /usr/share/doc/pve-maint)
+
+# ============================================================== topics
+[topics.start]
+title = "Getting started: the five commands you'll use most"
+body = '''
+pvem is the front end to the pve-maint command library. Each maintenance task is a target. Run one with `pvem <target> [PARAM=value ...]`, or run `pvem` on its own in a terminal for the dashboard. Use `pvem shell` for the command prompt.
+
+  pvem status               cluster at a glance: quorum, kernels, pending updates, reboot-needed
+  pvem audit                security posture report (written to /var/log/pve-maint)
+  pvem logs                 classified journal review with suggested fixes
+  pvem agent-status         heartbeat and state of every node's agent
+  pvem rollout-status       where a rolling upgrade/reboot is up to
+
+Finding things: `pvem search reboot`, `pvem doc reboot-node`, `pvem doc NODES`, `pvem topics`.
+
+Changing things: every target that changes state is a dry run unless you add APPLY=1. Read the dry-run output first, then repeat with APPLY=1. See `pvem doc safety`.
+'''
+
+[topics.safety]
+title = "How changes are gated: dry run, APPLY=1, YES=1"
+body = '''
+Read-only targets (badge [read]) run immediately and change nothing.
+
+Targets that change state (badge [change]) are a DRY RUN unless APPLY=1 is given. The dry run prints exactly what would be done and changes nothing. The engine may also ask before acting; YES=1 answers those questions in advance (use it only after reading a dry run).
+
+Destructive targets (badge [DESTRUCTIVE]: rollback, secret-retire) refuse to run unless both APPLY=1 and YES=1 are given.
+
+As-typed targets (badge [as-typed]: exec, guest-exec) run your CMD exactly as typed. There is no dry run for those: you are responsible for the command.
+
+In the interactive shell you never type APPLY or YES. Every change runs as a dry run first; you then answer "Apply these changes?", and for destructive targets you type the target's name to confirm.
+
+Other safety rules built into the engine:
+- rolling work handles one node at a time and never reboots a node if that would lose cluster quorum
+- the local node (the one you run on) is always processed last
+- upgrades keep your config files and never remove packages unless explicitly allowed
+- every run is logged per operator in /var/log/pve-maint
+'''
+
+[topics.dashboard]
+title = "Live cluster dashboard and capability browser"
+body = '''
+Run `pvem` in a terminal, `pvem dashboard` or `pvem ui`. Use `pvem dashboard --once` for a plain snapshot and the full catalog. Bare `pvem` still lists targets when piped.
+
+1 Overview reads membership, agent heartbeats and the rollout ledger every five seconds. Press r to refresh. Browsing runs no maintenance commands. Signed counts current agents reporting signed manifest enforcement. Checks counts only published results. Alerts counts failed checks, agent errors and failed rollout states on current agents. Missing, stale, simulated and offline nodes are shown separately. JEV status reflects configuration, not a connectivity test.
+
+Select a node with the arrow keys or j and k. Enter shows its published status. Press l for its agent logs or v to verify its package and extensions. This selection applies only to these shortcuts. Other commands show their own scope before running.
+
+Open a group from Overview with e Agent, t Rollouts, g Guests, u Updates, s Security, a AI sandbox, m Metrics, i Incidents, b Backups or p VMs.
+
+2 Commands includes installed targets and extensions. Enter opens a command line. Add PARAM=value pairs or press Enter again for defaults and prompts. Review the node scope. Change targets show a dry run before approval. Destructive targets also require typing the target name. As-typed commands require confirmation. Session targets can create temporary VMs.
+
+3 MCP tools uses the operator bridge directly, with the same validation and approval rules as the sandbox. No chat session is needed. Press ? for the input schema. An asterisk marks required fields. Leave optional fields blank. For a CPU trend choose metric_history, enter the node, skip vmid and kind, choose hour and cpu, then skip cf. Incident records are local to this host.
+
+4 Guides opens topics and parameter references. Use ? on commands for documentation.
+
+5 AI hosts lists template readiness, active sessions and capacity. Choose a host with the arrows. Press e to enroll a host, l to sign in to Codex, Enter to launch Codex, c for Claude, s for status or v for verification. Use a second terminal for another session.
+
+Tab and left or right change views. Use [ and ] to jump between groups. Press / to filter by name, description or parameter. On Overview this searches Commands. Enter finishes a search, then Enter opens the selection. Esc clears a filter, leaves a group or goes back. Press : for one shell command, Ctrl-C to cancel an input, or q to quit the dashboard. Use `pvem shell` for the original prompt.
+'''
+
+[topics.shell]
+title = "The interactive prompt (pvem shell)"
+body = '''
+Start it with `pvem shell` in a terminal. Use /dashboard to open the live dashboard and q to return.
+
+  status                          run a target
+  logs SINCE='2 days ago'         with parameters (quote values containing spaces)
+  reboot-node                     missing required parameters are asked for, with choices
+  ? reboot-node                   docs for a target (also: reboot-node ?)
+  !uptime                         run a command on the selected nodes (exec), after confirmation
+  /set NODES=pve-prod2,pve-dev1     a default for this session; /unset NODES clears it
+  /help                           every command
+
+Tab completes target names, PARAM= names for the target you are typing, node names after NODE=/NODES=/TARGET=/EXCLUDE=, VMIDs after VMID=, gate values and file paths. Up/Down and Ctrl-R search history, which is kept in ~/.local/state/pve-maint/pvem_history (mode 600).
+
+Changes: the shell always runs the dry run first and then asks. Ctrl-C cancels the current line or interrupts a running target.
+
+Values: ordinary parameters may not contain $, backticks or control characters (they would be expanded by make). CMD is passed verbatim.
+'''
+
+[topics.extending-docs]
+title = "Writing docs for your own targets"
+body = '''
+Targets you add in targets.d/*.mk appear in pvem automatically: name, section (from a "##@ Section" line in your .mk), one-line summary (the "## " text), required parameters ($(call need,VAR)) and the risk badge (worked out from the recipe).
+
+For a full page, add a TOML file to /etc/pve-maint/docs.d/ (site-wide) or ~/.config/pve-maint/docs.d/ (just you):
+
+  [targets.hw-smart]
+  details = "Reads SMART health of every disk ..."
+  examples = ["pvem hw-smart NODES=pve-prod1"]
+  notes = ["Needs smartmontools on the node."]
+  see_also = ["disks"]
+  confirm = "optional question the shell asks before running"
+
+Later files override earlier ones field by field, so you can also extend the shipped entries. Check coverage with `pvem doc --check`.
+'''
+
+[topics.readme]
+title = "README: overview, install, configuration layers"
+file = "README.md"
+
+[topics.runbook]
+title = "RUNBOOK: step-by-step maintenance procedures"
+file = "RUNBOOK.md"
+
+[topics.agent]
+title = "AGENT: the node agent, rollouts and its security model"
+file = "AGENT.md"
+
+[topics.extending]
+title = "EXTENDING: drop-in targets, checks and agent extensions"
+file = "EXTENDING.md"
+
+[topics.secrets]
+title = "SECRETS: where secrets belong, sealing with systemd-creds"
+file = "SECRETS.md"
+
+# ============================================================== parameters
+[params.NODES]
+summary = "comma-separated nodes to act on (default: every cluster node)"
+details = "Limits a target to some nodes, e.g. NODES=pve-prod2,pve-dev1. Work that goes node by node always does the node you're running on last, whatever order you give. In the shell, /set NODES=... makes it the default for the session."
+example = "pvem services NODES=pve-prod1,pve-prod2"
+
+[params.EXCLUDE]
+summary = "comma-separated nodes to leave out"
+details = "Every node except these. Combine with NODES= if you like; EXCLUDE wins."
+example = "pvem pending EXCLUDE=pve-dev1"
+
+[params.NODE]
+summary = "exactly one node (targets that act on a single node)"
+example = "pvem reboot-node NODE=pve-dev1"
+
+[params.VMID]
+summary = "guest ID (VM or container); the node that owns it is found automatically"
+details = "Targets with VMID= run on whichever node currently hosts that guest, using pct for containers and qm for VMs. `pvem guests` or /guests in the shell lists the IDs."
+example = "pvem snapshots VMID=100"
+
+[params.NAME]
+summary = "a name: snapshot label, secret name, or doc topic"
+details = "snapshot/rollback: the snapshot label. secret-*: the sealed secret's name (letters, digits, . _ -). doc: what to show."
+example = "pvem snapshot VMID=100 NAME=before-upgrade"
+
+[params.TARGET]
+summary = "destination node for migrate"
+example = "pvem migrate VMID=101 TARGET=pve-prod2"
+
+[params.GATE]
+summary = "rollout sign-off gate: auto | manual | auto+manual"
+details = "auto: a node signs itself off when its health checks pass. manual: an operator signs off every node. auto+manual (default): checks must pass AND an operator signs off."
+example = "pvem rollout-start GATE=auto+manual"
+
+[params.STORAGE]
+summary = "Proxmox storage ID for the sandbox template and its linked clones"
+example = "pvem ai-host NODE=pve-prod2 VMID=211 STORAGE=local-lvm LIMIT=2"
+
+[params.LIMIT]
+summary = "maximum simultaneous session VMs on this host, from 1 to its reserved slot count"
+example = "pvem ai-host NODE=pve-prod2 LIMIT=2"
+
+[params.TASK]
+summary = "id of an agent task defined on that node (agent.d extension)"
+example = "pvem task-run NODE=pve-prod2 TASK=apt-refresh"
+
+[params.FILE]
+summary = "a file path: agent extension to install, or secret file to seal/retire"
+example = "pvem secret-seal FILE=/root/app/api.key NAME=app-api-key"
+
+[params.AI_SETUP]
+summary = "agent-deploy with AI_SETUP=1 enables the agent and automatic AI template management on the selected nodes"
+example = "pvem agent-deploy NODES=pve-dev1 DEB=/root/pve-maint_2.8.0_all.deb AI_SETUP=1"
+
+[params.ENABLE]
+summary = "agent-deploy ENABLE=1 starts the agent. ai-setup ENABLE=0 disables automatic image management"
+
+[params.DEB]
+summary = "package file for agent-deploy (default: newest dist/pve-maint_*_all.deb next to the Makefile)"
+
+[params.SINCE]
+summary = "time window for logs, in journalctl --since syntax (default 7 days ago)"
+example = "pvem logs SINCE='2 days ago'"
+
+[params.CMD]
+summary = "a shell command, run exactly as typed (exec, guest-exec)"
+details = "Passed verbatim: make does not expand it, so $(hostname) or quotes reach the node unchanged. There is no dry run for CMD; you are responsible for what it does. Quote the whole value: CMD='df -h /'."
+example = "pvem exec CMD='uptime' NODES=pve-prod2"
+
+[params.FORCE]
+summary = "FORCE=1: reboot even if not needed (reboot, reboot-node); replace an existing sealed secret (secret-seal)"
+
+[params.APPLY]
+summary = "APPLY=1 executes a change; without it, change targets are a dry run"
+details = "The shell manages this itself (dry run first, then it asks). On the command line, always read the dry run before adding APPLY=1. See: pvem doc safety."
+
+[params.YES]
+summary = "YES=1 answers the engine's confirmation prompts; destructive targets require it"
+details = "Use only after reading a dry run. rollback and secret-retire refuse to run without APPLY=1 YES=1."
+
+[params.OPERATOR]
+summary = "act as this operator: uses their profile ([users.<name>] in config) and their log name"
+
+[params.ARGS]
+summary = "extra flags passed straight to the pve-maint engine, e.g. ARGS='--order a,b,c'"
+details = "For options the Makefile doesn't expose. List them with `pve-maint --help`."
+example = "pvem upgrade ARGS='--allow-removals'"
+
+[params.LOG_DIR]
+summary = "where reports and run logs go (default /var/log/pve-maint)"
+
+[params.NOEXT]
+summary = "NOEXT=1: ignore every drop-in extension (targets.d, checks.d) for this run"
+
+# ============================================================== targets: help
+[targets.help]
+details = "Lists every target with its one-line summary, grouped by section, including targets from drop-in files."
+examples = ["pvem help", "pvem help reboot-node   # same as: pvem doc reboot-node"]
+see_also = ["doc", "ui"]
+
+[targets.ui]
+details = "Opens the dashboard. Running `pvem` with no arguments in a terminal does the same. See `pvem doc dashboard`."
+examples = ["pvem", "pvem dashboard --once", "pvem shell"]
+see_also = ["doc"]
+
+[targets.doc]
+details = "Shows the full page for a target, parameter (UPPERCASE) or topic. Without NAME= it shows the index. From pvem you can just type `pvem doc <name>`."
+examples = ["pvem doc reboot-node", "pvem doc NODES", "pvem doc safety", "pvem doc --check"]
+see_also = ["help", "ui"]
+
+# ============================================================== cluster overview
+[targets.status]
+details = "One-screen summary of the cluster: quorum and votes, each node's online state, running vs newest installed kernel, pending package updates, whether a reboot is needed, and guests per node. Safe to run any time."
+examples = ["pvem status", "pvem status NODES=pve-prod1"]
+see_also = ["quorum", "kernels", "pending", "guests"]
+
+[targets.quorum]
+details = "Raw `pvecm status` from this node: quorum state, expected/total votes, membership. The cluster needs 2 of 3 votes to make changes; /etc/pve is read-only without quorum."
+examples = ["pvem quorum"]
+see_also = ["links", "status"]
+
+[targets.links]
+details = "Corosync link state (knet) as each node sees it. Use it when nodes drop out of the cluster or quorum flaps: every link should be 'connected' on every node."
+examples = ["pvem links"]
+see_also = ["quorum"]
+
+[targets.ha]
+details = "HA manager status: the CRM master, each node's LRM state, HA resources and any nodes in maintenance mode."
+examples = ["pvem ha"]
+see_also = ["maint-on", "maint-off"]
+
+[targets.guests]
+details = "Every VM and container in the cluster with its node, status and resource use (pvesh /cluster/resources)."
+examples = ["pvem guests"]
+see_also = ["guest-status"]
+
+[targets.storage]
+details = "Storage status on every node (pvesm status): type, whether active, used and available space."
+examples = ["pvem storage NODES=pve-prod1"]
+see_also = ["disks", "backups"]
+
+[targets.tasks]
+details = "The 15 most recent FAILED Proxmox tasks on each node (backups, migrations, guest starts...). A quick way to spot jobs that went wrong."
+examples = ["pvem tasks"]
+see_also = ["logs", "errors"]
+
+[targets.config]
+details = "The pve-maint settings in effect and where each came from: built-in default, /etc/pve-maint/config.toml, a [users.<name>] profile, your ~/.config file, or the command line."
+examples = ["pvem config", "pvem config OPERATOR=alice"]
+notes = ["Settings stack from lowest to highest priority: defaults, system config, [users.<you>], ~/.config/pve-maint/config.toml, command-line flags."]
+see_also = ["install-config", "extensions"]
+
+# ============================================================== health and logs
+[targets.logs]
+details = "Reviews each node's journal for the window SINCE (default 7 days), groups known problems (corosync link drops, failed units, disk errors, auth failures, ...) and prints a suggested fix for each. Writes a report to LOG_DIR."
+examples = ["pvem logs", "pvem logs SINCE='2 days ago' NODES=pve-prod2"]
+see_also = ["errors", "failed", "tasks"]
+
+[targets.errors]
+details = "The last 50 error-level journal lines of the current boot on each node, unclassified. Use logs for the explained version."
+examples = ["pvem errors NODES=pve-dev1"]
+see_also = ["logs"]
+
+[targets.failed]
+details = "Systemd units in the failed state on each node. Empty output means none."
+examples = ["pvem failed"]
+see_also = ["services", "logs"]
+
+[targets.disks]
+details = "ZFS pool health and usage, LVM volumes and filesystem usage on each node."
+examples = ["pvem disks NODES=pve-prod1"]
+see_also = ["storage"]
+
+[targets.time]
+details = "Timezone and NTP sync state per node, plus chrony's reference and offset. Corosync and TLS both suffer when clocks drift."
+examples = ["pvem time"]
+see_also = ["dns"]
+
+[targets.dns]
+details = "Each node's resolver config and a test lookup of the Debian and Proxmox repository hosts. 'DNS LOOKUP FAILED' means that node can't fetch updates."
+examples = ["pvem dns"]
+see_also = ["time", "pending"]
+
+[targets.link-events]
+details = "Collects physical network link up/down events from every node's kernel log (all boots in the window, default 14 days) and puts them on one timeline. Drops on several nodes within 5 seconds are flagged MULTI-NODE: three machines with different cards and cables don't fail together by chance, so that points to the shared switch or its power. Drops around a node's own shutdown or start are labelled reboot (expected). Read-only."
+examples = ["pvem link-events", "pvem link-events SINCE='30 days ago'", "pvem link-events ARGS='--window 10'"]
+notes = ["Only interfaces with a physical link are counted; bridges, taps, veths and the NetBird interface are ignored.", "The agent check nic-link-drop (agent.d.examples/20-network.toml.example) alerts on new drops as they happen."]
+see_also = ["links", "net", "agent-status"]
+
+[targets.net]
+details = "Brief interface list with addresses on each node (ip -br addr)."
+examples = ["pvem net"]
+see_also = ["links", "listening"]
+
+[targets.services]
+details = "Whether each core service is active on each node: pve-cluster, corosync, pvedaemon, pveproxy, pvestatd, pvescheduler, pve-firewall, pve-ha-lrm, pve-ha-crm, chrony. Run it after any reboot."
+examples = ["pvem services", "pvem services NODES=pve-prod2"]
+see_also = ["failed", "agent-status"]
+
+[targets.kernels]
+details = "The running kernel and the kernels installed for boot on each node. If the newest installed kernel isn't the running one, the node needs a reboot."
+examples = ["pvem kernels"]
+see_also = ["reboot", "status"]
+
+# ============================================================== security
+[targets.audit]
+details = "Full security posture review of the cluster and every node: two-factor login, backups, firewall, SSH settings, updates, certificates, CPU mitigations, plaintext secrets, software not managed by apt, and more. Findings are rated high/med/low with a fix for each. Writes markdown + JSON to LOG_DIR."
+examples = ["pvem audit", "pvem report   # read the newest report"]
+notes = ["Exits with status 1 while any HIGH finding remains, so scripts can detect it. That is not an error in the audit itself."]
+see_also = ["report", "inventory", "sshd", "fw-rules"]
+
+[targets.inventory]
+details = "Finds software on the nodes and in running containers that apt does NOT manage (manually installed binaries, scripts, pip/npm installs, ...). Upgrades never touch these, so they need their own update plan. Files are listed, never executed."
+examples = ["pvem inventory"]
+see_also = ["audit", "upgrade"]
+
+[targets.fw-status]
+details = "Whether the Proxmox firewall service is running and enabled on each node."
+examples = ["pvem fw-status"]
+see_also = ["fw-rules", "fw-reload"]
+
+[targets.fw-rules]
+details = "Prints the cluster firewall config and every node's host.fw: policies, the management IPSET, and rules."
+examples = ["pvem fw-rules"]
+see_also = ["fw-status", "fw-reload", "listening"]
+
+[targets.sshd]
+details = "The SSH settings actually in effect on each node (sshd -T): root login, password and keyboard-interactive auth, X11 forwarding, max auth tries."
+examples = ["pvem sshd"]
+see_also = ["fail2ban", "logins"]
+
+[targets.fail2ban]
+details = "The fail2ban sshd jail on each node: currently banned addresses and failure counts."
+examples = ["pvem fail2ban"]
+see_also = ["logins", "sshd"]
+
+[targets.logins]
+details = "The last 10 logins and the number of authentication failures in the past 7 days on each node."
+examples = ["pvem logins"]
+see_also = ["fail2ban", "audit"]
+
+[targets.listening]
+details = "Every TCP/UDP socket listening on a non-loopback address, with the owning process, on each node. Anything unexpected here is reachable from the network (subject to the firewall)."
+examples = ["pvem listening NODES=pve-prod1"]
+see_also = ["fw-rules"]
+
+[targets.certs]
+details = "Expiry date and subject of each node's Proxmox certificate."
+examples = ["pvem certs"]
+see_also = ["updatecerts"]
+
+# ============================================================== updates
+[targets.pending]
+details = "Refreshes the package lists on each node and lists the packages that have updates waiting. Reports repository errors (E:/W:) too."
+examples = ["pvem pending"]
+notes = ["Refreshing package lists (apt-get update) is the only thing it changes, which is harmless."]
+see_also = ["upgrade", "dns"]
+
+[targets.upgrade]
+details = "Upgrades packages node by node (apt dist-upgrade), the local node last. Your changed config files are kept, and an upgrade that would REMOVE packages is refused unless ARGS='--allow-removals'. Afterwards it reports which nodes need a reboot; it doesn't reboot."
+examples = ["pvem upgrade", "pvem upgrade NODES=pve-dev1 APPLY=1"]
+notes = ["Only apt-managed software is upgraded; see `pvem inventory` for the rest.", "For upgrade + reboot with sign-off per node, prefer the agent rollout: pvem doc rollout-start."]
+see_also = ["pending", "reboot", "upgrade-guests", "rollout-start"]
+
+[targets.upgrade-guests]
+details = "Like upgrade, and also upgrades running Debian/Ubuntu containers. Each container is snapshotted first where its storage allows; a container that can't be snapshotted is skipped rather than upgraded unprotected."
+examples = ["pvem upgrade-guests NODES=pve-prod1"]
+see_also = ["upgrade", "snapshots"]
+
+[targets.autoremove]
+details = "Shows the packages apt would remove because nothing needs them any more (typically old kernels). With APPLY=1 it removes them."
+examples = ["pvem autoremove", "pvem autoremove NODES=pve-dev1 APPLY=1"]
+notes = ["Read the list first: proxmox-boot-tool keeps the running kernel, but check that the kernel you'd fall back to stays installed."]
+see_also = ["kernels"]
+
+# ============================================================== reboots
+[targets.reboot]
+details = "Rolling reboot of the nodes that need one (new kernel or libraries), one at a time, the local node last. For each node: check quorum survives without it, shut down its guests (or migrate them), reboot, wait for it to rejoin, restart guests, settle 60s, then the next node. FORCE=1 reboots even nodes that don't need it."
+examples = ["pvem reboot", "pvem reboot NODES=pve-dev1,pve-prod2 APPLY=1"]
+notes = ["Rebooting the node you run on ends your session; a one-shot unit resumes the job after boot (see resume).", "Prefer the agent rollout for prod: each node waits for your sign-off before the next one starts."]
+see_also = ["reboot-node", "rollout-start", "resume", "kernels"]
+
+[targets.reboot-node]
+details = "Reboots one node with the same safety steps as reboot: quorum check, guest shutdown/migration, wait for rejoin, restart guests. Only if it needs a reboot unless FORCE=1."
+examples = ["pvem reboot-node NODE=pve-dev1", "pvem reboot-node NODE=pve-dev1 FORCE=1 APPLY=1"]
+params = { NODE = "the node to reboot" }
+see_also = ["reboot", "maint-on"]
+
+[targets.resume]
+details = "Finishes a reboot job that rebooted the node you were running on: restarts its guests and completes the run log. Normally a one-shot systemd unit does this automatically at boot."
+examples = ["pvem resume", "pvem resume APPLY=1"]
+see_also = ["reboot"]
+
+[targets.window]
+details = "A whole maintenance window in one go: upgrade every node, review logs, run the audit, then the rolling reboot."
+examples = ["pvem window", "pvem window APPLY=1"]
+notes = ["For prod, the agent rollout (rollout-start) gives per-node sign-off instead."]
+see_also = ["upgrade", "logs", "audit", "reboot"]
+
+# ============================================================== guests
+[targets.guest-status]
+details = "Status (verbose) and configuration of one VM or container."
+examples = ["pvem guest-status VMID=100"]
+see_also = ["guests", "snapshots"]
+
+[targets.snapshots]
+details = "Lists a guest's snapshots with their names, dates and descriptions."
+examples = ["pvem snapshots VMID=100"]
+see_also = ["snapshot", "rollback"]
+
+[targets.snapshot]
+details = "Takes a snapshot of a guest. Without NAME= the label is manualYYYYMMDDHHMM. Not every storage supports snapshots (e.g. a container with a host bind mount can't be snapshotted)."
+examples = ["pvem snapshot VMID=100 NAME=before-upgrade", "pvem snapshot VMID=100 NAME=before-upgrade APPLY=1"]
+see_also = ["snapshots", "rollback"]
+
+[targets.rollback]
+details = "Rolls a guest back to a snapshot. Everything written since that snapshot is LOST."
+examples = ["pvem rollback VMID=100 NAME=before-upgrade", "pvem rollback VMID=100 NAME=before-upgrade APPLY=1 YES=1"]
+notes = ["Destructive: it needs APPLY=1 YES=1; the shell asks you to type 'rollback'.", "Check the snapshot name with `pvem snapshots VMID=n` first."]
+see_also = ["snapshots", "snapshot"]
+
+[targets.guest-shutdown]
+details = "Clean shutdown of one guest: waits up to 180 seconds for it to stop by itself, then forces it off."
+examples = ["pvem guest-shutdown VMID=200 APPLY=1"]
+notes = ["VMs without ACPI or the QEMU guest agent ignore the request and are forced off after 180s."]
+see_also = ["guest-start"]
+
+[targets.guest-start]
+details = "Starts one guest."
+examples = ["pvem guest-start VMID=200 APPLY=1"]
+see_also = ["guest-shutdown"]
+
+[targets.migrate]
+details = "Moves a guest to another node. Containers are restarted on the target (restart migration); VMs migrate online without stopping."
+examples = ["pvem migrate VMID=101 TARGET=pve-prod2", "pvem migrate VMID=101 TARGET=pve-prod2 APPLY=1"]
+notes = ["Local storage and host bind mounts can prevent migration; the dry run doesn't check that, the real run reports it."]
+see_also = ["maint-on"]
+
+[targets.guest-exec]
+details = "Runs CMD inside a guest: pct exec for containers, the QEMU guest agent for VMs. Runs exactly as typed, no dry run."
+examples = ["pvem guest-exec VMID=100 CMD='systemctl is-active pihole-FTL'"]
+see_also = ["exec"]
+
+# ============================================================== node maintenance
+[targets.maint-on]
+details = "Puts one node into HA maintenance mode: HA-managed guests move to other nodes and the node takes no new HA work. Use before hardware work on a node."
+examples = ["pvem maint-on NODE=pve-prod2 APPLY=1"]
+see_also = ["maint-off", "ha"]
+
+[targets.maint-off]
+details = "Takes a node out of HA maintenance mode so HA guests can return to it."
+examples = ["pvem maint-off NODE=pve-prod2 APPLY=1"]
+see_also = ["maint-on", "ha"]
+
+[targets.fw-reload]
+details = "Compiles the firewall rules (reports errors without applying anything) and then restarts the firewall on the selected nodes."
+examples = ["pvem fw-reload NODES=pve-prod1", "pvem fw-reload APPLY=1"]
+notes = ["A wrong rule can cut off your own access. Keep a console (or a second session) open when changing firewall rules."]
+see_also = ["fw-rules", "fw-status"]
+
+[targets.updatecerts]
+details = "Regenerates and redistributes node certificates and SSH known_hosts across the cluster (pvecm updatecerts). Use after renaming a node or when node-to-node SSH complains about host keys."
+examples = ["pvem updatecerts APPLY=1"]
+see_also = ["certs"]
+
+# ============================================================== backups
+[targets.backups]
+details = "Read-only: the configured backup jobs and the backup archives on every node's backup storages. You create and manage the jobs yourself; pve-maint only reports."
+examples = ["pvem backups"]
+see_also = ["audit"]
+
+# ============================================================== ad hoc
+[targets.exec]
+details = "Runs CMD on every selected node, exactly as typed, and shows each node's output. No dry run."
+examples = ["pvem exec CMD='uptime'", "pvem exec CMD='df -h /' NODES=pve-prod2"]
+notes = ["In the shell, !<command> does the same on the selected nodes."]
+see_also = ["guest-exec"]
+
+[targets.reports]
+details = "The newest reports in LOG_DIR (audit, logs, inventory, rollout and run logs)."
+examples = ["pvem reports"]
+see_also = ["report"]
+
+[targets.report]
+details = "Prints the newest audit report."
+examples = ["pvem report"]
+see_also = ["audit"]
+
+# ============================================================== setup
+[targets.install-config]
+details = "Installs config.example.toml as /etc/pve-maint/config.toml, only if no config exists. Never overwrites."
+examples = ["pvem install-config", "pvem install-config APPLY=1"]
+see_also = ["config"]
+
+[targets.check]
+details = "Self-test that changes nothing: Python syntax, docs coverage (every target and parameter documented), and dry runs of upgrade and reboot."
+examples = ["pvem check"]
+see_also = ["doc"]
+
+# ============================================================== agent
+[targets.update]
+details = "Run on the original signing host with GitHub access. Fetch main into a private temporary directory and review UPDATE.md, the pinned commit, affected nodes and file statistics. Type d for a full diff, update to confirm, or press Enter to cancel. Setup builds the reviewed package and checks each signed agent and sandbox registration before continuing to the next node."
+examples = ["pvem update APPLY=0", "pvem update"]
+notes = ["Close active sandbox sessions and finish any rollout first. Only standard signed deployments with AI enrollment are supported.", "No checkout is modified. Noninteractive runs only preview. APPLY=1 and YES=1 never bypass interactive review.", "If setup fails, completed nodes stay updated. Resolve the error and rerun pvem update."]
+see_also = ["release-notes", "agent-status", "ai-hosts"]
+
+[topics.release-notes]
+title = "PVEM operator update summary"
+file = "UPDATE.md"
+
+[targets.deb]
+details = "Builds dist/pve-maint_<version>_all.deb from the source tree. Installs nothing. Only meaningful in the source tree (/root/pve-maint)."
+examples = ["cd /root/pve-maint && make deb"]
+see_also = ["agent-deploy"]
+
+[targets.agent-deploy]
+details = "Copies the package to each node, checks its SHA-256, installs it with dpkg and verifies the installed files. With ENABLE=1 it also enables and starts the agent. AI_SETUP=1 installs missing make and curl packages, enables the agent and enrolls each node for automatic image creation and verification. One node at a time."
+examples = ["pvem agent-deploy NODES=pve-dev1", "pvem agent-deploy ENABLE=1 APPLY=1 YES=1"]
+notes = ["AI_SETUP=1 restarts outdated idle agents. Otherwise restart running agents afterwards with agent-restart."]
+see_also = ["agent-restart", "agent-verify", "agent-status"]
+
+[targets.agent-status]
+details = "One line per node: agent version, heartbeat age, kernel, extensions loaded, failing checks and the node's rollout state. 'no agent status' means the agent isn't deployed or has never run."
+examples = ["pvem agent-status"]
+see_also = ["agent-detail", "agent-logs", "rollout-status"]
+
+[targets.agent-detail]
+details = "Everything one agent publishes: check results with output, collector data, task results and its rollout view."
+examples = ["pvem agent-detail NODE=pve-prod2"]
+see_also = ["agent-status"]
+
+[targets.agent-logs]
+details = "The last 40 lines of the agent's journal on each node."
+examples = ["pvem agent-logs NODES=pve-prod1"]
+see_also = ["agent-status"]
+
+[targets.agent-verify]
+details = "Checks that the installed package files are unmodified (dpkg --verify) and validates the node's agent extensions against their manifest."
+examples = ["pvem agent-verify"]
+see_also = ["agent-ext-install"]
+
+[targets.agent-ext-install]
+details = "Pushes an agent extension (.toml with checks, collectors or tasks) to the nodes, validates it there and adds it to the node's manifest so the agent loads it. Invalid files are refused."
+examples = ["pvem agent-ext-install FILE=agent.d.examples/10-health.toml.example NODES=pve-dev1"]
+notes = ["Every extension command runs sandboxed; sandbox = \"none\" is refused unless that node's agent.toml allows it."]
+see_also = ["agent-verify", "task-run"]
+
+[targets.agent-restart]
+details = "Restarts the agent on the selected nodes, e.g. after agent-deploy. Safe during an idle rollout; avoid it while a node is mid-step."
+examples = ["pvem agent-restart APPLY=1"]
+see_also = ["agent-deploy", "agent-status"]
+
+[targets.task-run]
+details = "Asks one node's agent to run a task that is already defined in its local extensions. Only the task id is sent: nothing else can be requested this way."
+examples = ["pvem task-run NODE=pve-prod2 TASK=apt-refresh APPLY=1"]
+see_also = ["agent-ext-install", "agent-detail"]
+
+# ============================================================== rollouts
+[targets.rollout-start]
+details = "Starts an agent-driven rolling upgrade and reboot. Each node in turn: upgrades, reboots if needed, verifies its health, then waits at its GATE. The next node only starts after the previous one is signed off. Any failure halts the whole rollout. Order via NODES= or ARGS='--order a,b,c'."
+examples = ["pvem rollout-start NODES=pve-dev1,pve-prod2,pve-prod1", "pvem rollout-start NODES=pve-dev1,pve-prod2,pve-prod1 APPLY=1 YES=1"]
+notes = ["Every node needs a live agent (check with agent-status).", "Don't reboot nodes by hand during a rollout: pause it first (rollout-pause).", "A node that doesn't come back within its boot window is marked failed by the other agents' watchdog."]
+see_also = ["rollout-status", "rollout-signoff", "rollout-pause", "agent-status"]
+
+[targets.rollout-status]
+details = "Each node's state (pending, upgrading, rebooting, verifying, awaiting-signoff, signed-off, skipped, failed), who signed off, agent liveness, and the recent history."
+examples = ["pvem rollout-status"]
+see_also = ["rollout-signoff", "agent-status"]
+
+[targets.rollout-signoff]
+details = "Approves a node that is awaiting sign-off, which lets the next node start. Check the node first (services, guests, your own apps)."
+examples = ["pvem rollout-signoff NODE=pve-dev1 APPLY=1"]
+notes = ["Refused unless the node is in awaiting-signoff."]
+see_also = ["rollout-status", "rollout-reject", "services"]
+
+[targets.rollout-reject]
+details = "Marks a node failed (with your reason in the history) and halts the rollout. Use when the node came back but something is wrong."
+examples = ["pvem rollout-reject NODE=pve-prod2 APPLY=1"]
+see_also = ["rollout-retry", "rollout-abort"]
+
+[targets.rollout-retry]
+details = "Restarts a failed node's step and resumes the rollout. The upgrade is idempotent and it reboots only if still needed, so a retry after a manual fix is safe."
+examples = ["pvem rollout-retry NODE=pve-prod1 APPLY=1"]
+see_also = ["rollout-status"]
+
+[targets.rollout-skip]
+details = "Leaves a node out of the current rollout; the next node can then start."
+examples = ["pvem rollout-skip NODE=pve-dev1 APPLY=1"]
+see_also = ["rollout-status"]
+
+[targets.rollout-pause]
+details = "Stops agents from starting any new step. A step already in progress finishes. Use before any manual work on a node during a rollout."
+examples = ["pvem rollout-pause APPLY=1"]
+see_also = ["rollout-resume"]
+
+[targets.rollout-resume]
+details = "Lets a paused rollout continue."
+examples = ["pvem rollout-resume APPLY=1"]
+see_also = ["rollout-pause"]
+
+[targets.rollout-abort]
+details = "Cancels the rollout and archives it. Nodes already done stay done; nothing is undone."
+examples = ["pvem rollout-abort APPLY=1"]
+see_also = ["rollout-pause"]
+
+# ============================================================== secrets
+# secret-* targets act on ONE node: NODE= (default: the node you run on), not NODES=.
+[targets.secret-list]
+details = "Names (never values) of the sealed secrets in /etc/pve-maint/secrets on each node, and whether sealing there can use a TPM or only the node's host key."
+examples = ["pvem secret-list"]
+see_also = ["secret-seal"]
+
+[targets.secret-seal]
+details = "Encrypts FILE into /etc/pve-maint/secrets/NAME.cred with systemd-creds (TPM + host key where a TPM is usable, else the host key), then decrypts it again to verify. The plaintext file is kept; retire it once the consumer reads the sealed copy. Acts on one node: NODE= (default: the node you run on); a session /set NODES= doesn't apply."
+examples = ["pvem secret-seal FILE=/root/app/api.key NAME=app-api-key", "pvem secret-seal FILE=/root/app/api.key NAME=app-api-key APPLY=1"]
+notes = ["A .cred only decrypts on the node that sealed it. Keep the original in 1Password too.", "Use it from a unit with LoadCredentialEncrypted=NAME:/etc/pve-maint/secrets/NAME.cred. See pvem doc secrets.", "An existing NAME.cred is never replaced unless FORCE=1."]
+see_also = ["secret-show", "secret-retire", "secret-list"]
+
+[targets.secret-show]
+details = "Decrypts a sealed secret and prints it to your terminal."
+confirm = "This prints the secret on your screen (and into any terminal log). Continue?"
+examples = ["pvem secret-show NAME=app-api-key"]
+see_also = ["secret-seal"]
+
+[targets.secret-retire]
+details = "Deletes a plaintext secret file. With NAME= it first checks that the sealed copy decrypts to identical bytes and refuses otherwise. On ZFS, old copies stay in existing snapshots until those are destroyed."
+examples = ["pvem secret-retire FILE=/root/app/api.key NAME=app-api-key", "pvem secret-retire FILE=/root/minio-setup/ca.key APPLY=1 YES=1"]
+notes = ["Destructive: needs APPLY=1 YES=1; the shell asks you to type 'secret-retire'.", "Only retire a cold secret after it is safely in 1Password."]
+see_also = ["secret-seal", "secret-list"]
+
+# ============================================================== extensions
+[targets.extensions]
+details = "Which drop-in files are loaded (targets.d/*.mk), the search path, custom checks and log patterns, and a warning if two files define the same target."
+examples = ["pvem extensions", "pvem extensions NOEXT=1"]
+see_also = ["config"]
+
+# ---------------------------------------------------------------- AI sandbox
+[targets.ai-setup]
+details = "Enroll one sandbox host. Defaults to the host running this command. PVEM checks quorum, the local cloud-init directory, bridge, image storage and VM IDs. A new host gets one concurrent session by default. Existing profiles and templates are reused. The local agent schedules a background service to create a missing template, set up its read-only API token and verify the image before use. Check progress with pvem ai-hosts and pvem ai-status NODE=host."
+examples = ["pvem ai-setup", "pvem ai-setup NODE=pve-prod2 APPLY=1", "pvem ai-setup NODE=pve-prod2 ENABLE=0 APPLY=1"]
+notes = ["Setup enables the agent and restarts it if outdated and idle. On fresh installations it can add snippets to local storage without removing existing content types.", "Set VMID, STORAGE and LIMIT to override new host defaults. Use ai-host to adjust a registered host.", "Automatic checks defer during rollouts, lost quorum or active sessions. PVEM never replaces an existing VM automatically. Investigate collisions or incomplete builds on the host.", "Host credentials require your own sign-in. ENABLE=0 keeps VMs, profiles and credentials and disables future automatic setup runs."]
+see_also = ["ai-hosts", "ai-status", "ai-login", "agent-deploy", "ai-image"]
+
+[targets.ai-hosts]
+details = "Lists configured sandbox hosts, active VM IDs, capacity and template state. The star marks the default. Select 5 in the dashboard, use the arrows to choose a host, then e for setup, Enter for Codex, c for Claude, l for Codex sign-in, s for status or v for verification."
+examples = ["pvem ai-hosts", "pvem ai-status NODE=pve-prod2", "pvem ai codex NODE=pve-prod2"]
+see_also = ["ai-host", "ai-image", "ai-sandbox"]
+
+[targets.ai-host]
+details = "Register a separate image and session range, or change the concurrency limit on an idle host. Choose an unused template VMID and enough consecutive free IDs after it for the reserved slots (four by default). Select storage supporting images and linked clones. Registration saves a profile in /etc/pve/pve-maint-ai-host-<node>.json. It leaves the default and existing VMs unchanged. Build the image separately with ai-image."
+examples = ["pvem ai-host NODE=pve-prod2 VMID=211 STORAGE=local-lvm LIMIT=2", "pvem ai-host NODE=pve-prod2 VMID=211 STORAGE=local-lvm LIMIT=2 APPLY=1", "pvem ai-host NODE=pve-prod2 LIMIT=1"]
+notes = ["Check free memory before increasing the limit. Sign-in, verification and shell VMs also use slots.", "Storage and template IDs cannot change with an image in place. Keep separate ranges across the cluster."]
+see_also = ["ai-hosts", "ai-image", "ai-login"]
+
+[targets.ai]
+details = "Press Enter for the recommended host, type another available number or host name, or type q to cancel. NODE=host skips the chooser. PVEM checks template readiness, available slots, storage and RAM. It prefers a stored credential for the requested tool, then complete metrics and lower average slot, CPU and projected RAM usage. The configured default breaks ties. PVEM builds a fresh VM from its local sandbox image, puts your stored sign-in or API key into it, and connects your terminal to Claude Code (TOOL=claude, default) or Codex (TOOL=codex) and nothing else: there is no shell behind the chat. The assistant reads the cluster and asks to run pvem targets through the pvem MCP server inside the VM; each request pauses the chat and shows you what would run, why, and for changes the dry run. Reads follow the configured automatic read policy. When the chat ends the VM is destroyed: a refreshed sign-in is sealed back into the vault first, and the session's security events are kept in /var/log/pve-maint/ai-sessions/ on the sandbox's node."
+examples = ["pvem ai", "pvem ai codex", "pvem ai codex NODE=pve-prod2", "/ai codex NODE=pve-prod2   (inside the pvem shell)"]
+notes = ["Needs an interactive terminal. Building the VM takes about half a minute.", "Reads follow auto_read. Automatic diagnostic commands require both local and jev approval. See ai-jev and the ai-sandbox topic.", "Both tools are fixed to ask before every file edit or command (managed settings the AI user cannot change); bypass and auto modes are disabled.", "Destructive targets, free-form commands (exec, guest-exec) and anything touching secrets are refused without asking you. Every request and decision is logged to /var/log/pve-maint/ai-requests.log.", "Terminal sequences that could reach beyond the screen (clipboard writes OSC 52, OSC 1337, DCS) are filtered out of the chat.", "Ctrl-C goes to the chat; leaving the chat (/exit, or Ctrl-D in Codex) ends the session."]
+see_also = ["ai-status", "ai-login", "ai-image", "ai-sandbox"]
+
+[targets.ai-status]
+details = "Read-only overview: where the image is and which Claude Code / Codex versions it has, running sessions, what each tool signs in with (vault: API key and/or subscription sign-in), the read-only API token, the request log, and available updates: newer Claude Code / Codex releases with changelog excerpts and the Debian updates the last session found."
+examples = ["pvem ai-status"]
+see_also = ["ai", "ai-image"]
+
+[targets.ai-image]
+details = "Builds the sandbox image as a PVE template (default VM 191 on pve-dev1): Debian 13 cloud image checked against Debian's SHA512SUMS; users ai (the chat) and pvembridge (relays MCP requests), no passwords, no sudo; an egress proxy with a domain allow-list (the AI user reaches only the AI providers; root inside also gets Debian, npm and the changelog sources); nftables so only the proxy may reach the internet; sshd keys-only with forced commands; Claude Code and Codex with enforced ask-every-time permissions and only the pvem MCP server; a security baseline for the watcher. Sessions are linked clones of it, made and destroyed per chat. It finishes with ai-verify."
+examples = ["pvem ai-image", "pvem ai-image APPLY=1", "pvem ai-image NODE=pve-dev1 VMID=191 APPLY=1"]
+notes = ["Rebuild it to take updates (pvem ai-status lists them): sessions always start from the image, nothing is updated in place.", "Session VMs use the VMIDs after the image's (192-195 by default).", "It refuses a VMID used by anything but the managed image, and won't rebuild while a session runs."]
+see_also = ["ai-verify", "ai-status", "ai-sandbox"]
+
+[targets.ai-verify]
+details = "Clones a throw-away VM from the image and proves the walls from inside, as the AI user: no direct internet, no LAN, cluster SSH/API, NetBird or router; the proxy allows the AI providers and refuses everything else; root's proxy port refused to the AI user; no sudo, no write access to the enforced tool settings or its own ssh keys; the chat key runs only the chat (no shell, no other commands); the read-only API token is denied logs, users, 2FA and the ACME plugin; the MCP server answers; and the watcher recorded the blocked attempts. The VM is destroyed afterwards."
+examples = ["pvem ai-verify"]
+see_also = ["ai-image"]
+
+[targets.ai-key]
+details = "Review all enrolled sandbox hosts and confirm before pasting one API key at the hidden prompt. Each available host encrypts and verifies its own copy using systemd-creds, replaces the previous key and switches that tool to API key mode. This gives each selected host access to the key. NODE=host selects one host. APPLY=0 previews. APPLY=1 skips confirmation but still requires a hidden prompt. On partial failure PVEM keeps successful writes and prints retry commands. Repeat for newly enrolled hosts. Subscription logins remain per host."
+examples = ["pvem ai-key NAME=anthropic", "pvem ai-key NAME=anthropic NODE=pve-prod2", "pvem ai-key NAME=openai APPLY=0"]
+notes = ["Give the key a monthly spend limit in the provider's console.", "Sealing a key switches that tool to the key; to use your subscription instead: pvem ai-login TOOL=claude|codex APPLY=1."]
+see_also = ["ai-login", "secret-list"]
+
+[targets.ai-login]
+details = "Signs Claude Code (TOOL=claude) or Codex (TOOL=codex) in to your subscription: Claude Pro/Max, or ChatGPT Plus/Pro/Team. A throw-away sandbox VM runs the tool's own sign-in in your terminal: it shows a link (and for Codex a one-time code) to open on your own computer or phone; Claude then gives you a code to paste back. The sign-in is sealed into the vault on the sandbox's node and the VM destroyed. Each session gets a copy; when a session ends, a refreshed sign-in is sealed back."
+examples = ["pvem ai-login TOOL=codex APPLY=1", "pvem ai-login TOOL=claude APPLY=1"]
+notes = ["Revoke: pvem ai-logout TOOL=... APPLY=1, and sign the device out in your account settings.", "Needs an interactive terminal."]
+see_also = ["ai-logout", "ai-key", "ai-status", "ai-sandbox"]
+
+[targets.ai-logout]
+details = "Deletes the stored TOOL=claude|codex subscription sign-in from the vault and sets the tool back to automatic: a sealed API key if there is one, otherwise the chat asks you to sign in. Also sign the device out in your account to revoke the token itself."
+examples = ["pvem ai-logout TOOL=codex APPLY=1"]
+see_also = ["ai-login", "ai-status"]
+
+[targets.ai-shell]
+details = "A shell as the AI user in a throw-away sandbox VM, for looking at what the assistant sees. It uses a separate key that the chat never has. For root inside the VM use the guest agent from the sandbox's node: qm guest exec <vmid> -- <command>."
+examples = ["pvem ai-shell"]
+see_also = ["ai", "ai-verify"]
+
+[targets.ai-jev]
+details = "Connects jev, the risk classifier on Cloudflare that rates every custom command the AI sends (run_command). URL= sets the Worker's address for the whole cluster; APPLY=1 asks for its token at a hidden prompt and seals it on this node (run it on each node you start 'pvem ai' from). Without APPLY it shows the setup and self-tests jev with a harmless and a destructive command."
+examples = ["pvem ai-jev", "pvem ai-jev URL=https://jev.example.workers.dev/classify APPLY=1"]
+notes = ["jev only advises: pvem's own rules set a floor jev can raise but never lower, and a command runs without you only when both say low.", "Without jev, every custom command waits for you; read targets still run on their own.", "Deploying the Worker: jev/README.md in the source tree."]
+see_also = ["ai", "ai-sandbox"]
+
+[targets.ai-cleanup]
+details = "Destroys session VMs that an interrupted session left behind (for example after the node or your connection went down mid-chat). A VM whose session is still active is left alone. Its security events are saved to /var/log/pve-maint/ai-sessions/ first."
+examples = ["pvem ai-cleanup", "pvem ai-cleanup APPLY=1"]
+see_also = ["ai-status"]
+
+[params.URL]
+summary = "an https address (ai-jev: the jev Worker's /classify URL)"
+details = "Only https URLs with a plain host and path are accepted."
+examples = ["URL=https://jev.example.workers.dev/classify"]
+
+[params.TOOL]
+summary = "which assistant: claude (default) or codex"
+details = "claude = Claude Code, codex = OpenAI Codex CLI. 'pvem ai codex' is the same as 'pvem ai TOOL=codex'."
+examples = ["TOOL=codex"]
+
+[topics.ai-sandbox]
+title = "The AI sandbox: how it is built and why it is safe to use"
+body = """
+`pvem ai` connects your terminal to Claude Code or Codex, and only to that, running in a VM
+that exists for that one chat.
+
+List hosts with `pvem ai-hosts`. Omit NODE on `pvem ai` for a live recommendation and a choice of hosts. To launch on another host, run `pvem ai-login TOOL=codex NODE=pve-prod2 APPLY=1` once, then `pvem ai codex NODE=pve-prod2`. Each vault is local to that host. Use separate terminals for simultaneous sessions. A refreshed sign-in is saved only if the stored copy is unchanged. If your provider invalidates a shared sign-in, sign in again when sessions have ended.
+
+For automatic setup, preview `pvem ai-setup NODE=pve-prod2` and repeat with APPLY=1. Check `pvem ai-hosts` before signing in.
+
+For manual setup, preview `pvem ai-host NODE=pve-prod2 VMID=211 STORAGE=local-lvm LIMIT=2`, review the settings and repeat with APPLY=1. Preview `pvem ai-image NODE=pve-prod2` and repeat with APPLY=1. This builds and verifies the selected image. Use NODE on ai-login, ai-key, ai-logout, ai-verify, ai-status, ai-shell and ai-cleanup to target the same host.
+
+The VM. A linked clone of the sandbox image (`pvem ai-image`, a PVE template, default VM 191
+on pve-dev1). It is created when you start the chat and destroyed when you leave it. The AI
+runs as user `ai`: no password, no sudo. The chat key's SSH forced command starts the tool
+and nothing else; root inside is reached only from the host through the QEMU guest agent.
+
+What it can reach. Inside the VM, nftables lets only the proxy reach the internet. The AI
+user's proxy port allows only the AI providers (Anthropic, Claude, OpenAI, ChatGPT); root's
+port adds Debian, npm and the changelog sources. Outside the VM, the PVE firewall drops every
+private range: your LAN, NetBird and every cluster host, the Proxmox API included. Attempts
+are logged on both sides. `pvem ai-verify` proves all of this.
+
+How it sees and changes the cluster. Through its only MCP server, `pvem`: cluster_get (the
+API, read with a PVEAuditor token that never enters the VM and is denied /access), pvem_targets,
+pvem_doc, pvem_run and run_command. See `pvem doc operations` for the eight additional tools.
+The auto_read setting controls automatic read targets. Default limits of 20 per minute and 200
+per session apply to automatic custom diagnostics. Change targets pause your chat and show the dry run; you choose apply, send only the dry
+run, or refuse (with a note the AI sees). run_command (a custom diagnostic command) goes through
+the command gate: pvem's own rules hard-deny dangerous commands and secret paths and recognise
+plain read-only diagnostics; jev on Cloudflare (pvem ai-jev) rates every command too. It runs on
+its own only when both say low, inside a read-only sandbox without network; otherwise it waits
+for you with both verdicts shown. Destructive targets, free-form commands and secrets are refused without asking. Every
+request is logged to /var/log/pve-maint/ai-requests.log. Both tools are fixed to ask you before
+every file edit and command inside the VM; bypass and auto modes are disabled.
+
+Signing in. Credentials live in the vault (systemd-creds) on the sandbox's node and are put
+into each VM while it is built:
+- Subscription (Claude Pro/Max, ChatGPT Plus/Pro): `pvem ai-login TOOL=claude|codex APPLY=1`.
+  A refreshed sign-in is sealed back when a session ends. Revoke with `pvem ai-logout`.
+- API key: `pvem ai-key NAME=anthropic` or `pvem ai-key NAME=openai` prompts once for all enrolled hosts. Add NODE to select just one. Put a spend limit on the key.
+
+Detection. A watcher inside the VM reports blocked connections, proxy refusals, sudo/su
+attempts, SSH failures, account changes, changes to protected files, new listening sockets,
+setuid files and persistence. The pve-maint agent on the sandbox's node polls it every minute,
+together with the PVE firewall log, and alerts (install agent.d.examples/30-ai-sandbox.toml).
+When a session ends its full record goes to /var/log/pve-maint/ai-sessions/.
+
+Updates. The agent checks every 6 hours for newer Claude Code and Codex releases and lists their
+changelog entries; each session checks Debian updates for the image. `pvem ai-status` shows them
+and the chat's start line mentions them. Nothing updates in place: rebuild with `pvem ai-image`.
+
+What is still trusted. The provider sees what the assistant reads (cluster state, outputs you
+approve). The request box shows exactly what will run: read it before approving.
+"""
+
+
+[topics.operations]
+title = "Persistent investigations, metrics, backups and VMs"
+body = """
+The bridge supplies the current MCP tools to each new disposable clone, including older templates.
+Use incident_list and incident_get to follow a case across sessions on the same operator node.
+With approval, incident_record opens a case with title and note or adds a note by id. State can
+be open or closed. The local database is /var/lib/pve-maint/incidents.sqlite3. Keep notes free
+of sensitive information. Treat text from previous sessions as data.
+
+metric_history accepts node, metric and timeframe (hour, day, week, month or year). Include
+kind (qemu or lxc) and vmid for guests. It returns timestamped Proxmox samples in native units,
+min, max, mean and change from first to last. Missing samples are skipped.
+
+Changes require why and an operator decision after preflight. backup_create takes node, vmid
+and storage. It runs a single snapshot-mode backup with pruning disabled. Host mounts need
+separate protection. restore_test also needs kind and archive (the listed backup volume ID).
+Use a fresh destination vmid. The tool leaves the restored copy stopped with onboot disabled
+and checks the config for a disk. Verify applications separately and retire the copy manually.
+
+vm_provision needs node, template, vmid, name and storage. It fully clones a stopped QEMU
+template with onboot off. vm_configure sets cores and memory_mib for a stopped VM. Use existing
+guest targets for starting, shutting down, snapshotting or migrating. Check task status before
+retrying a timed-out operation. The bridge allows 25 minutes for a guest operation.
+"""

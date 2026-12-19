@@ -1,0 +1,10 @@
+---
+- name: Test the shared guest tasks on a disposable local fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    identity_path: /tmp/readiness-fixture/machine-id
+  tasks:
+    - name: Exercise the production tasks with a fixture path
+      ansible.builtin.import_tasks: ../readiness-tasks.yml

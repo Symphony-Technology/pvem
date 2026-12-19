@@ -1,0 +1,13 @@
+[Unit]
+Description=Site-only PVEM VM session adapter
+
+[Socket]
+ListenStream=/run/pvem-vm-chat.sock
+SocketUser=root
+SocketGroup=pvem-session
+SocketMode=0660
+Accept=no
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PVEM desktop observer v1 (proposed)",
+  "oneOf": [
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/snapshot"},
+    {"$ref": "#/$defs/error"}
+  ],
+  "$defs": {
+    "uuid": {"type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", "maxLength": 36},
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$", "not": {"pattern": "[^A-Za-z0-9.-]"}},
+    "envelope": {
+      "type": "object",
+      "required": ["v", "request_id", "site_id"],
+      "properties": {
+        "v": {"const": 1},
+        "request_id": {"$ref": "#/$defs/uuid"},
+        "site_id": {"$ref": "#/$defs/uuid"}
+      }
+    },
+    "request": {
+      "$ref": "#/$defs/envelope",
+      "type": "object",
+      "required": ["method"],
+      "properties": {"method": {"const": "agent.snapshot"}},
+      "unevaluatedProperties": false
+    },
+    "error": {
+      "$ref": "#/$defs/envelope",
+      "type": "object",
+      "required": ["error"],
+      "properties": {"error": {"enum": ["denied", "expired", "site_mismatch", "unavailable", "unsupported", "too_large"]}},
+      "unevaluatedProperties": false
+    },
+    "snapshot": {
+      "$ref": "#/$defs/envelope",
+      "type": "object",
+      "required": ["observed_at", "cluster", "reader", "quorum", "rollout", "nodes"],
+      "properties": {
+        "observed_at": {"type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 32},
+        "cluster": {"$ref": "#/$defs/name"},
+        "reader": {"$ref": "#/$defs/name"},
+        "quorum": {"enum": ["ok", "lost", "unknown"]},
+        "rollout": {"enum": ["idle", "unavailable", "active", "paused", "halted", "done", "aborted"]},
+        "nodes": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/node"}}
+      },
+      "unevaluatedProperties": false
+    },
+    "node": {
+      "type": "object",
+      "required": ["name", "health", "age_seconds", "agent_version", "manifest", "failed_checks", "step"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "health": {"enum": ["LIVE", "ALERT", "STALE", "OFFLINE", "MISSING", "INVALID", "SIMULATED"]},
+        "age_seconds": {"type": ["integer", "null"], "minimum": 0},
+        "agent_version": {"type": ["string", "null"], "pattern": "^[0-9]+[.][0-9]+[.][0-9]+$", "maxLength": 24},
+        "manifest": {"enum": ["verified", "unconfirmed"]},
+        "failed_checks": {
+          "type": "array", "maxItems": 32, "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{0,47}$", "not": {"pattern": "[^a-z0-9_.-]"}}
+        },
+        "step": {"enum": [null, "pending", "upgrading", "rebooting", "verifying", "awaiting-signoff", "signed-off", "skipped", "failed"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"health": {"enum": ["LIVE", "ALERT"]}}},
+          "then": {"properties": {"age_seconds": {"type": "integer", "maximum": 119}, "agent_version": {"type": "string"}}},
+          "else": {"properties": {"manifest": {"const": "unconfirmed"}}}
+        },
+        {
+          "if": {"properties": {"health": {"const": "STALE"}}},
+          "then": {"properties": {"age_seconds": {"type": "integer", "minimum": 120}}}
+        },
+        {
+          "if": {"properties": {"health": {"const": "LIVE"}}},
+          "then": {"properties": {"failed_checks": {"maxItems": 0}, "step": {"not": {"const": "failed"}}}}
+        },
+        {
+          "if": {"properties": {"health": {"enum": ["INVALID", "MISSING"]}}},
+          "then": {"properties": {"age_seconds": {"type": "null"}, "agent_version": {"type": "null"}, "failed_checks": {"maxItems": 0}}}
+        }
+      ]
+    }
+  }
+}

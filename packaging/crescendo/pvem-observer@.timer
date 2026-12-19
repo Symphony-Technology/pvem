@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh PVEM agent status for %i
+
+[Timer]
+OnActiveSec=1s
+OnUnitActiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,13 @@
+#!/usr/bin/python3 -I
+"""Login shell for the bridge account. The authorized key supplies both IDs."""
+import os
+import re
+import sys
+
+if len(sys.argv) != 3 or sys.argv[1] != "-c" or not os.environ.get("SSH_CONNECTION"):
+    sys.exit(1)
+match = re.fullmatch(r"pvem-bridge ([A-Za-z0-9_-]{1,48}) ([A-Za-z0-9_-]{1,48}) ([0-9a-f]{32})", sys.argv[2])
+if not match or os.environ.get("SSH_ORIGINAL_COMMAND") or os.environ.get("SSH_TTY"):
+    sys.exit(1)
+os.execve("/usr/bin/pvem-workspaces", ["pvem-workspaces", "bridge", *match.groups()],
+          {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})

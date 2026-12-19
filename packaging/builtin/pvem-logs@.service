@@ -1,0 +1,40 @@
+[Unit]
+Description=PVEM paired event request
+ConditionPathExists=/etc/pvem-crescendo/enabled
+ConditionPathExists=/etc/pvem-crescendo/log-access.json
+ConditionPathIsSymbolicLink=!/etc/pvem-crescendo/enabled
+ConditionPathIsSymbolicLink=!/etc/pvem-crescendo/log-access.json
+
+[Service]
+User=pvem-logs
+Group=pvem-logs
+SupplementaryGroups=systemd-journal
+ExecStart=/usr/bin/pvem-workspaces serve logs
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+RuntimeMaxSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+InaccessiblePaths=-/etc/pvem-crescendo/reader.token -/etc/pvem-crescendo/provision.token -/etc/pvem-crescendo/planner-credentials.json -/etc/pvem-crescendo/guest.key -/etc/pvem-crescendo/awx.token
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=128M
+TasksMax=8
+LimitCORE=0

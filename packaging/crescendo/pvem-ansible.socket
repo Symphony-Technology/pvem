@@ -1,0 +1,13 @@
+[Unit]
+Description=PVEM ansible requests from planner only
+
+[Socket]
+ListenStream=/run/pvem-ansible.sock
+SocketUser=pvem-planner
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,15 @@
+node      = "edge"
+pool      = "infra-lab"
+datastore = "ssd"
+bridge    = "vmbr0"
+
+vms = {
+  api-01 = {
+    purpose = "api", vm_id = 401, template = 9000
+    cores = 2, memory_mb = 4096, disk_gb = 40
+  }
+  queue-01 = {
+    purpose = "message-broker", vm_id = 402, template = 9000
+    cores = 4, memory_mb = 8192, disk_gb = 100
+  }
+}

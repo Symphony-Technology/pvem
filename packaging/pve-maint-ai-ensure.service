@@ -1,0 +1,11 @@
+[Unit]
+Description=Ensure the enrolled PVEM AI sandbox template exists and passes verification
+After=pve-cluster.service network-online.target
+ConditionPathExists=/etc/pve-maint/ai-managed.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B -u /usr/lib/pve-maint/pvem_ai_setup.py --ensure
+UMask=0077
+TimeoutStartSec=2h
+SyslogIdentifier=pvem-ai-setup

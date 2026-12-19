@@ -1,0 +1,64 @@
+---
+- name: Configure the disposable QEMU guest only
+  hosts: crescendo_guest
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_ssh_args: "-o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o ControlMaster=no -o ControlPath=none"
+    role_marker: "role=api\nmanaged-by=crescendo-lab\n"
+  tasks:
+    - name: Require one loopback guest and an unprivileged connection
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - groups['all'] == ['target']
+          - inventory_hostname == 'target'
+          - ansible_connection == 'ssh'
+          - ansible_host == '127.0.0.1'
+          - ansible_port == 2222
+          - ansible_user == 'observer'
+          - not (ansible_become | default(false) | bool)
+          - approved_machine_sha256 is match('^[a-f0-9]{64}$')
+        quiet: true
+      no_log: true
+
+    - name: Read the guest identity again before writing
+      ansible.builtin.stat:
+        path: /etc/machine-id
+        follow: false
+        checksum_algorithm: sha256
+        get_attributes: false
+        get_mime: false
+      register: identity
+      no_log: true
+
+    - name: Require the same guest as the serial evidence
+      ansible.builtin.assert:
+        that:
+          - identity.stat.isreg
+          - not identity.stat.islnk
+          - identity.stat.size in [32, 33]
+          - identity.stat.checksum == approved_machine_sha256
+        quiet: true
+      no_log: true
+
+    - name: Set the role in the observer home directory
+      ansible.builtin.copy:
+        dest: /home/observer/.crescendo-lab-role
+        content: "{{ role_marker }}"
+        mode: "0600"
+        follow: false
+
+    - name: Read back the role marker
+      ansible.builtin.slurp:
+        src: /home/observer/.crescendo-lab-role
+      register: marker
+      no_log: true
+
+    - name: Verify the fixed role marker
+      ansible.builtin.assert:
+        that:
+          - (marker.content | b64decode) == role_marker
+        quiet: true
+      no_log: true

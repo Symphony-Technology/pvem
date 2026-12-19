@@ -1,0 +1,11 @@
+.terraform/
+*.tfplan
+*.tfstate*
+*.tfvars*
+*.tar
+*.qcow2
+*.sig
+approval.json
+allowed
+used
+report.json

@@ -1,0 +1,7 @@
+# Extra sites for root only (port 3129): packages, npm, changelogs. The AI user can't use these.
+registry.npmjs.org
+deb.debian.org
+security.debian.org
+metadata.ftp-master.debian.org
+api.github.com
+raw.githubusercontent.com

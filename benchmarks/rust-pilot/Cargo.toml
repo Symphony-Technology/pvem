@@ -1,0 +1,12 @@
+[package]
+name = "pvem-reader-pilot"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde_json = "1"
+time = { version = "0.3", features = ["parsing"] }
+
+[profile.release]
+strip = false

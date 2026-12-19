@@ -1,0 +1,83 @@
+#!/usr/bin/python3 -I
+"""pvem-ai-bridge: sshd forced command for user pvembridge while an operator session is open.
+
+Relays requests written by the 'ai' user (the pvem MCP server) to the operator's pvem as JSON
+lines on stdout, and writes the operator's answers (JSON lines on stdin) back. It never runs
+anything itself: decisions and execution happen on the operator's side.
+"""
+import json, os, pwd, re, select, sys
+
+Q = "/var/lib/pvem-ai"
+REQ, RES, ALIVE = os.path.join(Q, "requests"), os.path.join(Q, "results"), os.path.join(Q, "bridge.alive")
+ID = re.compile(r"^[0-9]{14}-[0-9a-f]{8}$")
+
+
+def main() -> int:
+    ai = pwd.getpwnam("ai").pw_uid
+    for f in os.listdir(REQ):
+        try:
+            os.unlink(os.path.join(REQ, f))
+        except OSError:
+            pass
+    sent: set[str] = set()
+    buf = b""
+    ready = False
+    try:
+        while True:
+            with open(ALIVE, "w"):
+                pass
+            if not ready:
+                print("PVEM-BRIDGE-READY", flush=True)
+                ready = True
+            for f in sorted(os.listdir(REQ)):
+                rid = f[:-5]
+                if not f.endswith(".json") or rid in sent or not ID.match(rid):
+                    continue
+                sent.add(rid)
+                path = os.path.join(REQ, f)
+                try:
+                    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+                    st = os.fstat(fd)
+                    data = os.read(fd, 16385) if st.st_uid == ai and st.st_size <= 16384 else b""
+                    os.close(fd)
+                    req = json.loads(data)
+                    assert isinstance(req, dict)
+                except (OSError, ValueError, AssertionError):
+                    continue
+                req["id"] = rid
+                sys.stdout.write(json.dumps(req) + "\n")
+                sys.stdout.flush()
+            r, _, _ = select.select([sys.stdin.buffer], [], [], 0.5)
+            if not r:
+                continue
+            chunk = os.read(sys.stdin.fileno(), 1 << 20)
+            if not chunk:
+                return 0
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                try:
+                    res = json.loads(line)
+                except ValueError:
+                    continue
+                rid = str(res.get("id", ""))
+                if not ID.match(rid):
+                    continue
+                tmp = os.path.join(RES, f".{rid}.tmp")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+                with os.fdopen(fd, "w") as fh:
+                    json.dump(res, fh)
+                os.replace(tmp, os.path.join(RES, f"{rid}.json"))
+                try:
+                    os.unlink(os.path.join(REQ, f"{rid}.json"))
+                except OSError:
+                    pass
+    finally:
+        try:
+            os.unlink(ALIVE)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

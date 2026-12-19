@@ -1,0 +1,28 @@
+# pve-maint-agent local configuration (THIS node only; never replicated).
+# Must be owned by root and not writable by group/others, or the agent refuses it.
+
+# seconds between agent ticks
+tick_seconds = 15
+
+# cluster-wide coordination ledger (pmxcfs, root-only, read-only without quorum)
+ledger_dir = "/etc/pve/priv/pve-maint"
+
+# extensions are read ONLY from here, and only if listed in MANIFEST.sha256
+extension_dir = "/etc/pve-maint/agent.d"
+require_manifest = true
+
+state_dir = "/var/lib/pve-maint/agent"
+
+# take part in coordinated rollouts
+participate_in_rollouts = true
+
+# allow extensions with sandbox = "none" (full root) on this node. Keep false
+# unless a specific maintenance task truly needs it.
+allow_unsandboxed = false
+
+# alerts always go to the journal; set e.g. "root" to also mail them
+alert_mail = ""
+alert_interval = 3600
+
+max_output_bytes = 65536
+publish_bytes = 1024

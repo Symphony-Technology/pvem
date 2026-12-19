@@ -1,0 +1,13 @@
+[Unit]
+Description=PVEM awx requests from planner only
+
+[Socket]
+ListenStream=/run/pvem-awx.sock
+SocketUser=pvem-planner
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

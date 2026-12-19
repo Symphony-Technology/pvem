@@ -1,0 +1,29 @@
+[Unit]
+Description=PVEM Crescendo dedicated SSH bridge
+ConditionPathExists=/etc/pvem-crescendo/enabled
+ConditionPathExists=/etc/pvem-crescendo/sshd_config
+After=network-online.target systemd-sysusers.service pve-cluster.service
+Wants=network-online.target
+StartLimitIntervalSec=120s
+StartLimitBurst=3
+
+[Service]
+Type=notify
+ExecCondition=/usr/bin/python3 -I -B /usr/lib/pvem-workspaces/pvem_features.py check
+ExecStartPre=/usr/bin/python3 -I -B /usr/lib/pvem-workspaces/crescendo/site_ssh.py
+ExecStart=/usr/sbin/sshd -D -e -f /etc/pvem-crescendo/sshd_config
+SyslogIdentifier=pvem-crescendo-ssh
+Restart=on-failure
+RestartSec=15s
+TimeoutStartSec=15s
+TimeoutStopSec=10s
+KillMode=control-group
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

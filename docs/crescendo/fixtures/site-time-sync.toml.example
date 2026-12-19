@@ -1,0 +1,14 @@
+# Review and test on an isolated PVE node before signing. Disabled as an example.
+[[check]]
+id = "site-time-sync"
+title = "Node time synchronization could not be confirmed"
+cmd = "timedatectl show -p NTPSynchronized --value | grep -Fxq yes"
+scope = "node"
+sandbox = "strict"
+network = false
+interval = 120
+timeout = 10
+fail_when = "nonzero"
+severity = "med"
+alert = false
+signoff = false

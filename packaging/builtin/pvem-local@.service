@@ -1,0 +1,37 @@
+[Unit]
+Description=Read the PVEM local inventory snapshot
+ConditionPathExists=/etc/pvem-crescendo/enabled
+ConditionPathIsSymbolicLink=!/etc/pvem-crescendo/enabled
+
+[Service]
+User=pvem-reader
+Group=pvem-reader
+ExecStart=/usr/bin/pvem-workspaces serve local
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+RuntimeMaxSec=15
+UMask=0077
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+InaccessiblePaths=-/etc/pvem-crescendo/reader.token -/etc/pvem-crescendo/provision.token -/etc/pvem-crescendo/planner-credentials.json -/etc/pvem-crescendo/guest.key -/etc/pvem-crescendo/awx.token
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=128M
+TasksMax=8
+LimitCORE=0

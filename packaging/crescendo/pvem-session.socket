@@ -1,0 +1,13 @@
+[Unit]
+Description=PVEM paired session requests from the local bridge
+
+[Socket]
+ListenStream=/run/pvem-session.sock
+SocketUser=pvem-bridge
+SocketMode=0600
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

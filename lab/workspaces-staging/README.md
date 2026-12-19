@@ -1,0 +1,31 @@
+# Crescendo Workspaces Staging · local PVEM lab
+
+Exercise the packaged worker and Mac pairing flow against a synthetic single-node Proxmox site. Every start gets a new site name, loopback port, SSH host key and authorization store. All data is disposable. Use test text only. There is no real Proxmox host, VM, model, subscription or provider connection.
+
+## Prerequisites
+
+Use the Mac with Docker Desktop already running. Use the local cached `pvem-ssh-test:local` Linux image and both reviewed preview8 Debian archives in `pvem/dist/` from the [offline package rehearsal](../../docs/crescendo/session-package-rehearsal.md). The launcher pins the exact image ID and both package digests. Missing or changed inputs stop startup. No build, installation, image pull or service enablement runs here. The Mac's system SSH must support `mlkem768x25519-sha256`.
+
+## Attended pairing
+
+1. From the pvem checkout run `/usr/bin/python3 -IB lab/workspaces-staging/lab.py start` in a local terminal. Keep it open and attended. Use the console prompt for all site operations. Do not enable Remote Login, SSH into the Mac, open a Docker shell, or edit known_hosts.
+2. In **Crescendo Workspaces Staging** only, choose a disposable workspace named `lab`, environment `staging` and stack `demo`. In Networks add a fresh LAN profile with provider `lab`, select **Use for this stack**, then open **Pair this Mac with PVEM**. Do not replace a real network or existing grant. The lab does not edit any app or profile.
+3. At the lab prompt type `invite`. Copy only the single JSON line into Staging. Choose **Review both roles**. Check the unique site name, edge-01, 127.0.0.1, port, inventory and sessions scopes. Enter the entire host fingerprint shown by the independent site console and choose **Create both keys and sign**. The review window is five minutes. Never paste passwords, private keys or provider information. Do not save the invitation or public response to logs, screenshots, issue trackers or shell history.
+4. Choose **Copy public response**. In the site console type `approve` and paste that public response at the prompt. Input is hidden. Compare the full combined fingerprint on the site with the Mac and confirm by entering the complete fingerprint from the Mac only if they match. Then choose **Verify both roles** in Staging. This checks node inventory and session listing.
+5. Check for 8 vCPUs, 32 GiB memory and two synthetic guests, one running. In Paired PVEM sessions confirm a synthetic Claude or Codex session. Choose **Watch → Claim → Watch again → Send**. Claim clears the first view, so watch again before sending a sample line. Watch for a numbered synthetic reply. Release control and reconnect to the same session. Claim again to explicitly end it. A disconnect or release leaves the session running. Do not repeat an ambiguous mutation.
+6. Type `status` to inspect the active grants and aggregate successful request count. Type `revoke-session` to remove only session access and verify inventory remains available. Type `revoke-read` to remove the remaining access. Alternatively `revoke` removes the enrolled pair or cancels a pending invitation. After revocation forget only these disposable bindings in Staging using the app’s own controls.
+7. Type `stop` and wait for removal. EOF and interruption also initiate teardown. The container has an independent 30-minute lifetime and automatic removal. For another run use fresh keys, a fresh lab and a new invitation. Never replace an unexpected host pin.
+
+## Acceptance tests
+
+Run the offline acceptance checks under the shared Mac verification guard. Each real SSH run uses a fresh loopback instance and stops it before returning.
+
+- `/usr/bin/python3 -IB lab/workspaces-staging/test_lab.py` simulates a lost Docker launch response and mismatched ownership without creating a container.
+- `/usr/bin/python3 -IB lab/workspaces-staging/lab.py rehearse` uses disposable Mac Ed25519 keys and signature comparison, forced hybrid OpenSSH with strict host pinning, typed inventory and capacity reads, synthetic chat lifecycles and independent revocation. Test code handles only freshly generated identities. It never accesses Keychain.
+- The separate Swift test peer is `/usr/bin/python3 -IB lab/workspaces-staging/native_peer.py`, with private stdin and stdout pipes and no arguments. Never feed a user's actual device claims to this automated fixture. It returns one compact JSON line with v=1, host_fingerprint and bundle. Pass the canonical JSON bytes of the nested bundle to the normal reader. The signed namespace is `pvem-workspaces-bundle-v1`. See [unified enrollment](../../docs/crescendo/unified-enrollment.md). Send one JSON line per command. Approval takes `{"action":"approve","response":<signed response object>,"fingerprint":"SHA256:…"}`. Revoke takes `{"action":"revoke"}` or adds `"role":"read"` or `"role":"session"`. Stop with `{"action":"stop"}`. Expect `{"ok":true}` for each accepted command. Failure closes the test peer. Close stdin on cancellation. The pipe session expires after four minutes. No static endpoint or key survives runs.
+
+## Isolation and limits
+
+The foreground process binds only 127.0.0.1 on a random port from 49152 through 65535. Each accepted connection uses fixed arguments to pipe SSH into `sshd -i` through Docker exec. Docker publishes no ports. The container has network mode none, no host mounts, no Docker socket, no privileged mode, no forwarded agent, no remote shell and no host profile access. It uses isolated Linux service identities. Only the packaged login shell's absolute execution paths are relocated. A small local dispatcher provides the accepted Unix descriptors normally supplied by systemd. Guest messages go only to a synthetic unprivileged responder. The site key, grants and databases live on temporary filesystems. No prompt, assistant text, credential, raw transport trace or public device key is printed to the diagnostic counter.
+
+An operator must treat every local connection as untrusted and compare both fingerprints independently. Loopback is reachable by other processes on this Mac. This fixture validates transport, roles and integration only. It cannot validate real guest networking, provider authentication, cluster ACLs, systemd activation or production VM cleanup.

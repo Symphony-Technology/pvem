@@ -1,0 +1,40 @@
+# pve-maint configuration example.
+# Install as /etc/pve-maint/config.toml (cluster-wide policy) and/or
+# ~/.config/pve-maint/config.toml (an operator's own defaults).
+#
+# Precedence (later wins):
+#   built-in defaults < top of /etc/pve-maint/config.toml < [users.<name>] below
+#   < ~<name>/.config/pve-maint/config.toml < command-line flags
+# <name> = --user, else $SUDO_USER, else the login user.
+# Check the result any time with:  pve_maint.py config [--user <name>]
+#
+# NOTE: profiles are convenience defaults, not access control. Anyone who can
+# run this script as root can override any value on the command line.
+
+# ---- cluster-wide defaults --------------------------------------------------
+log_dir = "/var/log/pve-maint"
+reboot = "if-needed"          # never | if-needed | always
+guest_action = "shutdown"     # shutdown | migrate | leave
+guest_shutdown_timeout = 180
+boot_timeout = 900
+settle_seconds = 60
+require_all_online = true     # refuse rolling reboot while another node is down
+allow_removals = false        # never auto-remove packages during dist-upgrade
+include_guests = false        # also upgrade running apt-based containers
+guest_snapshot = true         # ...but only after a snapshot succeeds
+log_since = "7 days ago"
+# order = ["pve-dev1", "pve-prod2", "pve-prod1"]   # dev first, prod last
+# exclude = []
+
+# ---- per-operator profiles ---------------------------------------------------
+# [users.root]
+# assume_yes = false
+
+# [users.alice]               # e.g. a junior admin: report-only by default
+# reboot = "never"
+# include_guests = false
+
+# [users.ops-automation]      # e.g. an unattended maintenance-window run
+# assume_yes = true
+# include_guests = true
+# order = ["pve-dev1", "pve-prod2", "pve-prod1"]

@@ -1,0 +1,17 @@
+[Unit]
+Description=PVEM paired event requests from the local bridge
+ConditionPathExists=/etc/pvem-crescendo/enabled
+ConditionPathExists=/etc/pvem-crescendo/log-access.json
+ConditionPathIsSymbolicLink=!/etc/pvem-crescendo/enabled
+ConditionPathIsSymbolicLink=!/etc/pvem-crescendo/log-access.json
+
+[Socket]
+ListenStream=/run/pvem-logs.sock
+SocketUser=pvem-bridge
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

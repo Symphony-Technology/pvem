@@ -1,0 +1,13 @@
+{
+  // jev: risk classifier for the pvem AI sandbox's custom commands (see README.md)
+  "name": "jev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "vars": {
+    // a Workers AI text-generation model that supports JSON mode; check the model catalog and pick one
+    "MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+  },
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}

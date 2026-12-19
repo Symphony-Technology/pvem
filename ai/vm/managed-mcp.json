@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "pvem": {"type": "stdio", "command": "/usr/local/bin/pvem-mcp", "args": []}
+  }
+}

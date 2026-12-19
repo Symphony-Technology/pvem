@@ -1,0 +1,15 @@
+[Unit]
+Description=PVEM local inventory requests from the paired bridge
+ConditionPathExists=/etc/pvem-crescendo/enabled
+ConditionPathIsSymbolicLink=!/etc/pvem-crescendo/enabled
+
+[Socket]
+ListenStream=/run/pvem-local.sock
+SocketUser=pvem-bridge
+SocketMode=0600
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

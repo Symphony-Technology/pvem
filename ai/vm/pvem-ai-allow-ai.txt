@@ -1,0 +1,7 @@
+# Sites the AI user may reach (through port 3128). One domain per line; a leading dot
+# includes subdomains. Squid refuses overlapping entries, so keep them distinct.
+.anthropic.com
+.claude.ai
+.claude.com
+.openai.com
+.chatgpt.com

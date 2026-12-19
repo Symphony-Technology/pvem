@@ -1,0 +1,53 @@
+#!/usr/bin/python3 -I
+"""pvem-ai-aptcheck: Debian updates pending for the sandbox image, with changelog excerpts.
+
+Run inside a session VM (root, through the root proxy port). Prints a plain-text summary;
+nothing when the image is current. The operator side stores it and alerts on it.
+"""
+import os, re, subprocess, sys
+
+ENV = dict(os.environ, http_proxy="http://127.0.0.1:3129", https_proxy="http://127.0.0.1:3129",
+           DEBIAN_FRONTEND="noninteractive", LC_ALL="C.UTF-8")
+
+
+def run(cmd: list[str], timeout: int = 300) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", env=ENV, timeout=timeout).stdout
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def clean(s: str) -> str:
+    return "".join(c if c.isprintable() else "?" for c in s)
+
+
+def main() -> int:
+    run(["apt-get", "update", "-qq"], 600)
+    ups = []
+    for line in run(["apt", "list", "--upgradable"]).splitlines():
+        m = re.match(r"^([^/]+)/(\S+) (\S+) \S+ \[upgradable from: ([^\]]+)\]", line)
+        if m:
+            ups.append({"pkg": m.group(1), "suite": m.group(2), "new": m.group(3), "old": m.group(4)})
+    if not ups:
+        return 0
+    sec = [u for u in ups if "security" in u["suite"]]
+    print(f"Debian: {len(ups)} package update(s) for the sandbox image, {len(sec)} security")
+    for u in sorted(ups, key=lambda u: ("security" not in u["suite"], u["pkg"]))[:25]:
+        tag = " [security]" if "security" in u["suite"] else ""
+        print(f"  {u['pkg']} {u['old']} -> {u['new']}{tag}")
+        log = run(["apt-get", "changelog", u["pkg"]], 60) if len(ups) <= 25 else ""
+        shown = 0
+        for l in log.splitlines()[1:40]:
+            if re.match(r"^\S+ \(", l):          # the next (older) entry
+                break
+            l = l.strip()
+            if l.startswith(("*", "-", "+")) and shown < 3:
+                print(f"      {clean(l)[:150]}")
+                shown += 1
+    if len(ups) > 25:
+        print(f"  ... and {len(ups) - 25} more")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

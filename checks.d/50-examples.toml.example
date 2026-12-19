@@ -1,0 +1,59 @@
+# Example extension: rename to 50-examples.toml (or copy into
+# /etc/pve-maint/checks.d/ or ~/.config/pve-maint/checks.d/) to enable.
+# Checks run as root on production: keep `cmd` READ-ONLY and fast.
+#
+# [[checks]] fields
+#   id         unique; a later file with the same id replaces this one
+#   title      shown in the audit report when the check FAILS
+#   cmd        shell command (bash on nodes, sh inside containers)
+#   scope      node (default) | guest (each running container) | cluster (once, locally)
+#   fail_when  nonzero (default) | zero | output (any stdout) | match | nomatch
+#   pattern    regex for match / nomatch
+#   severity   high | med (default) | low | info
+#   fix        remediation text
+#   timeout    seconds (default 60)
+#   enabled    false to switch off a check defined elsewhere
+
+[[checks]]
+id = "smartmontools-missing"
+title = "No disk health monitoring (smartmontools not installed)"
+scope = "node"
+cmd = "command -v smartctl"
+fail_when = "nonzero"
+severity = "low"
+fix = "apt install smartmontools; enable smartd"
+
+[[checks]]
+id = "guest-pending-updates"
+title = "Container has pending package updates"
+scope = "guest"
+cmd = "command -v apt >/dev/null && apt list --upgradable 2>/dev/null | grep -v '^Listing' | head -5"
+fail_when = "output"
+severity = "med"
+fix = "make upgrade-guests (snapshot/backup first)"
+
+[[checks]]
+id = "root-mail-forwarded"
+title = "root's mail is not forwarded anywhere (alerts go unread)"
+scope = "cluster"
+cmd = "cat /root/.forward 2>/dev/null"
+fail_when = "nomatch"
+pattern = "@|\\|"
+severity = "low"
+fix = "put an address in /root/.forward or configure a notification target"
+
+# [[log_patterns]] fields: id, regex, title, severity, fix.
+# Checked BEFORE the built-in patterns, so they can reclassify lines.
+[[log_patterns]]
+id = "smart-errors"
+regex = "SMART.*(fail|error)|Reallocated_Sector|Currently unreadable"
+title = "SMART disk errors"
+severity = "high"
+fix = "smartctl -a <disk>; plan the disk replacement"
+
+# Switching off a check that another file defines:
+# [[checks]]
+# id = "some-check-id"
+# title = "x"
+# cmd = "true"
+# enabled = false

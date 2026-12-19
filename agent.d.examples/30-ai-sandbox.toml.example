@@ -1,0 +1,49 @@
+# AI sandbox monitoring for the pve-maint agent (pvem doc ai-sandbox). To enable:
+#   pvem agent-ext-install FILE=<copy of this file named 30-ai-sandbox.toml> NODES=... APPLY=1 YES=1
+# Install it on every node: 'events' and 'updates' only do work on the sandbox's node (pvem ai-status
+# shows which), 'requests' on whichever node the operator ran 'pvem ai' from.
+#
+# Each check prints one line per finding ("<SEV> <text>") and fails while there is output.
+# realert = a new alert whenever the findings change, not only on the first failure.
+# The in-VM watcher keeps its own cursor, so a VM event is reported once; firewall and request
+# lines come from a 130 s look-back and can repeat once.
+
+[[check]]
+id = "ai-sandbox-events"
+title = "Security events in the AI sandbox"
+cmd = "/usr/bin/python3 -I /usr/lib/pve-maint/pvem_ai_probe.py events"
+fail_when = "output"
+interval = 60
+timeout = 120
+sandbox = "readonly"
+severity = "high"
+realert = true
+detail_lines = 20
+fix = "pvem ai-status; full record of every ended session: /var/log/pve-maint/ai-sessions/ on the sandbox node. A HIGH event while a chat runs: end the chat (the VM is destroyed with it)."
+
+[[check]]
+id = "ai-sandbox-requests"
+title = "The AI sandbox asked for something it may not do"
+cmd = "/usr/bin/python3 -I /usr/lib/pve-maint/pvem_ai_probe.py requests"
+fail_when = "output"
+interval = 60
+timeout = 20
+sandbox = "readonly"
+severity = "med"
+realert = true
+detail_lines = 10
+fix = "Read /var/log/pve-maint/ai-requests.log on this node. Repeated attempts at refused targets: end the session."
+
+[[check]]
+id = "ai-sandbox-updates"
+title = "Updates available for the AI sandbox image"
+cmd = "/usr/bin/python3 -I /usr/lib/pve-maint/pvem_ai_probe.py updates"
+fail_when = "output"
+interval = 21600
+timeout = 90
+sandbox = "readonly"
+network = true
+severity = "low"
+realert = true
+detail_lines = 40
+fix = "pvem ai-status shows the changelog excerpts; rebuild the image with: pvem ai-image APPLY=1"

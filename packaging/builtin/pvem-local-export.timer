@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh the approved local PVEM inventory snapshot
+ConditionPathExists=/etc/pvem-crescendo/enabled
+ConditionPathIsSymbolicLink=!/etc/pvem-crescendo/enabled
+
+[Timer]
+Unit=pvem-local-export.service
+OnActiveSec=30s
+OnUnitActiveSec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

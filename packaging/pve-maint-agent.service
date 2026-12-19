@@ -1,0 +1,28 @@
+[Unit]
+Description=pve-maint agent (coordinated rollouts, monitoring checks, collectors, maintenance tasks)
+Documentation=file:/usr/share/doc/pve-maint/AGENT.md
+After=pve-cluster.service network-online.target
+Wants=pve-cluster.service network-online.target
+ConditionPathExists=/etc/pve/.members
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/pve-maint-agent run
+Restart=on-failure
+RestartSec=30
+# A restart of the agent (e.g. by a package upgrade) must not kill an apt run it started.
+KillMode=process
+TimeoutStopSec=30
+# Hardening that does not interfere with apt/dpkg, guest start/stop or reboot.
+# Extension commands get much stronger per-command sandboxes (see AGENT.md).
+UMask=0077
+PrivateTmp=yes
+ProtectHome=read-only
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SyslogIdentifier=pve-maint-agent
+
+[Install]
+WantedBy=multi-user.target

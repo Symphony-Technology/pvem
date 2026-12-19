@@ -1,0 +1,39 @@
+---
+- name: Read guest identity evidence
+  ansible.builtin.stat:
+    path: "{{ identity_path }}"
+    follow: false
+    checksum_algorithm: sha256
+    get_attributes: false
+    get_mime: false
+  register: machine_evidence
+  no_log: true
+
+- name: Verify the provisioned guest before inspecting readiness
+  ansible.builtin.assert:
+    that:
+      - machine_evidence.stat.exists
+      - machine_evidence.stat.isreg
+      - not machine_evidence.stat.islnk
+      - machine_evidence.stat.size in [32, 33]
+      - machine_evidence.stat.checksum == approved_machine_sha256
+    quiet: true
+  no_log: true
+
+- name: Check the Linux uptime interface
+  ansible.builtin.stat:
+    path: /proc/uptime
+    follow: false
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+  register: uptime_interface
+  no_log: true
+
+- name: Confirm the guest is reachable and its Linux interface is readable
+  ansible.builtin.assert:
+    that:
+      - uptime_interface.stat.isreg
+      - uptime_interface.stat.readable
+    quiet: true
+    success_msg: Guest identity and Linux readiness verified.

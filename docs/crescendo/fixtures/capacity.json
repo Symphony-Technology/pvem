@@ -1,0 +1,90 @@
+[
+  {
+    "site": "northwind-lab",
+    "node": "edge-01",
+    "request": {
+      "v": 1,
+      "method": "fleet.capacity",
+      "context": "lab-edge-01",
+      "revision": "0ee500e71e60a33a37b35d2904b68cdbd686fdf9cef3087972b8f2cf70394d28",
+      "id": "2da9f71b-04e7-4408-8045-07d56d1600f1"
+    },
+    "response": {
+      "context": "lab-edge-01",
+      "id": "2da9f71b-04e7-4408-8045-07d56d1600f1",
+      "result": {
+        "cpu": 0.125,
+        "maxcpu": 8,
+        "maxmem": 34359738368,
+        "mem": 9663676416,
+        "node": "edge-01",
+        "observed_at": 1797521400,
+        "online": 1,
+        "quorate": 1,
+        "site": "northwind-lab",
+        "storage": [
+          {
+            "avail": 96636764160,
+            "shared": 0,
+            "storage": "local",
+            "total": 137438953472,
+            "used": 34359738368
+          },
+          {
+            "avail": 171798691840,
+            "shared": 1,
+            "storage": "pool",
+            "total": 274877906944,
+            "used": 103079215104
+          }
+        ]
+      },
+      "revision": "0ee500e71e60a33a37b35d2904b68cdbd686fdf9cef3087972b8f2cf70394d28",
+      "v": 1
+    }
+  },
+  {
+    "site": "northwind-lab",
+    "node": "edge-02",
+    "request": {
+      "v": 1,
+      "method": "fleet.capacity",
+      "context": "lab-edge-02",
+      "revision": "d7dd913ece1bcac5410ba59677ceb022669477ce8d93f4d9a9c15328ebcc654e",
+      "id": "2da9f71b-04e7-4408-8045-07d56d1600f2"
+    },
+    "response": {
+      "context": "lab-edge-02",
+      "id": "2da9f71b-04e7-4408-8045-07d56d1600f2",
+      "result": {
+        "cpu": 0.25,
+        "maxcpu": 16,
+        "maxmem": 68719476736,
+        "mem": 19327352832,
+        "node": "edge-02",
+        "observed_at": 1797521400,
+        "online": 1,
+        "quorate": 1,
+        "site": "northwind-lab",
+        "storage": [
+          {
+            "avail": 193273528320,
+            "shared": 0,
+            "storage": "local",
+            "total": 274877906944,
+            "used": 68719476736
+          },
+          {
+            "avail": 171798691840,
+            "shared": 1,
+            "storage": "pool",
+            "total": 274877906944,
+            "used": 103079215104
+          }
+        ]
+      },
+      "revision": "d7dd913ece1bcac5410ba59677ceb022669477ce8d93f4d9a9c15328ebcc654e",
+      "v": 1
+    }
+  }
+]

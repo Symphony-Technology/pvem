@@ -1,0 +1,182 @@
+#!/usr/bin/python3 -I
+"""pvem-mcp: the pve-maint MCP server inside the AI sandbox (stdio, JSON-RPC 2.0).
+
+Core tools and typed operations supplied by the operator bridge.
+Every call is relayed to the operator's 'pvem ai' session through the request queue; this
+process never touches the cluster itself. pvem_run waits for the human operator's decision.
+"""
+from pathlib import Path
+import json, os, re, secrets, sys, time
+
+Q = "/var/lib/pvem-ai"
+ALIVE = os.path.join(Q, "bridge.alive")
+CATALOG = "/usr/local/share/pvem/targets.txt"
+VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+
+TOOLS = [
+    {"name": "cluster_get",
+     "description": "Read the Proxmox VE cluster through its API (read-only, audit privileges only). "
+                    "Examples: /cluster/status, /cluster/resources (query type=vm|node|storage), /nodes, "
+                    "/nodes/<node>/status, /nodes/<node>/qemu/<vmid>/config, /nodes/<node>/lxc/<vmid>/config, "
+                    "/cluster/ha/status/current, /nodes/<node>/storage. Logs, users and secrets are not readable.",
+     "inputSchema": {"type": "object", "properties": {
+         "path": {"type": "string", "description": "API path starting with /, e.g. /cluster/resources"},
+         "query": {"type": "object", "additionalProperties": {"type": "string"},
+                   "description": "optional query parameters, e.g. {\"type\": \"vm\"}"}},
+         "required": ["path"]}},
+    {"name": "pvem_targets",
+     "description": "List the pvem maintenance targets you can ask the operator to run, with their risk "
+                    "(read/change) and parameters (* = required).",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "pvem_doc",
+     "description": "Full documentation for a pvem target, parameter or topic (e.g. 'status', 'NODES', "
+                    "'safety', 'runbook'). Answered without asking the operator.",
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
+    {"name": "pvem_run",
+     "description": "Run a pvem target on the cluster. Read targets (status, reports, agent checks, logs) run "
+                    "straight away. Change targets pause the chat while the operator reviews the dry run and "
+                    "decides. Returns the output, or the refusal and their note. Destructive targets, free-form "
+                    "commands and secret targets are refused. Prefer a target over run_command when one fits. "
+                    "Ask for one thing at a time and give an honest one-line reason.",
+     "inputSchema": {"type": "object", "properties": {
+         "target": {"type": "string", "description": "target name from pvem_targets"},
+         "params": {"type": "object", "additionalProperties": {"type": "string"},
+                    "description": "parameters, e.g. {\"NODES\": \"pve-dev1\"}"},
+         "why": {"type": "string", "description": "one line: why you need this"}},
+         "required": ["target", "why"]}},
+    {"name": "run_command",
+     "description": "Run a diagnostic shell command on one cluster node when no pvem target covers it. Every "
+                    "command is risk-classified: plain read-only diagnostics (e.g. 'journalctl -u pveproxy "
+                    "--since -1h | tail -50', 'zpool status', 'qm config 100', 'ip -br a') may run in a "
+                    "read-only sandbox if both classifiers agree. Without jev, operator review is required. "
+                    "destructive commands and anything touching secrets, keys or credentials is refused. Token-like "
+                    "strings are removed from the output. One command per call, no chaining.",
+     "inputSchema": {"type": "object", "properties": {
+         "node": {"type": "string", "description": "cluster node name (see cluster_get /nodes)"},
+         "command": {"type": "string", "description": "the command line, at most 1000 characters"},
+         "why": {"type": "string", "description": "one line: what you are trying to find out"}},
+         "required": ["node", "command", "why"]}},
+]
+
+
+def extra_tools():
+    schema = Path("/usr/local/share/pvem/tools.json")
+    if schema.is_file():
+        return json.loads(schema.read_text())
+    # Source and Debian package also support stand-alone tool discovery.
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root if (root/"pvem_ops.py").exists() else Path("/usr/lib/pve-maint")))
+    from pvem_ops import TOOLS as operations
+    return operations
+
+
+OPERATIONS = globals().get("HOST_TOOLS") or extra_tools()
+TOOLS.extend(OPERATIONS.values())
+
+
+def bridge_up() -> bool:
+    try:
+        return time.time() - os.stat(ALIVE).st_mtime < 10
+    except OSError:
+        return False
+
+
+def relay(req: dict, timeout: int) -> dict:
+    for _ in range(30):            # the operator's side may still be connecting (first seconds of a chat)
+        if bridge_up():
+            break
+        time.sleep(0.5)
+    if not bridge_up():
+        return {"decision": "unavailable", "note": "no operator session is connected"}
+    rid = time.strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(4)
+    req["id"] = rid
+    tmp = os.path.join(Q, "requests", f".{rid}.tmp")
+    with open(tmp, "w") as f:
+        json.dump(req, f)
+    os.replace(tmp, os.path.join(Q, "requests", f"{rid}.json"))
+    res_path = os.path.join(Q, "results", f"{rid}.json")
+    end = time.time() + timeout
+    while time.time() < end:
+        if os.path.exists(res_path):
+            with open(res_path) as f:
+                res = json.load(f)
+            os.unlink(res_path)
+            return res
+        if not bridge_up():
+            return {"decision": "unavailable", "note": "the operator's session ended before answering"}
+        time.sleep(0.3)
+    return {"decision": "timeout", "note": "the operator did not answer in time"}
+
+
+def str_map(d) -> dict:
+    return {str(k)[:32]: str(v)[:512] for k, v in (d or {}).items()} if isinstance(d, dict) else {}
+
+
+def call(name: str, args: dict, send_request=relay) -> tuple[str, bool]:
+    if name == "pvem_targets":
+        try:
+            return open(CATALOG).read(), False
+        except OSError:
+            return "target list not available yet", True
+    if name in OPERATIONS:
+        res = send_request({"kind":"operation","target":name,"args":args}, 1800)
+    elif name == "cluster_get":
+        path = str(args.get("path", ""))
+        if not re.fullmatch(r"/[A-Za-z0-9/_.:-]*", path) or ".." in path:
+            return "path must look like /cluster/resources", True
+        res = send_request({"kind": "api", "target": path, "params": str_map(args.get("query"))}, 120)
+    elif name == "pvem_doc":
+        res = send_request({"kind": "doc", "target": str(args.get("name", ""))[:64], "params": {}}, 60)
+    elif name == "pvem_run":
+        res = send_request({"kind": "run", "target": str(args.get("target", ""))[:64], "params": str_map(args.get("params")),
+                     "why": str(args.get("why", ""))[:500]}, 1800)
+    elif name == "run_command":
+        res = send_request({"kind": "cmd", "target": str(args.get("node", ""))[:64], "command": str(args.get("command", ""))[:1000],
+                     "why": str(args.get("why", ""))[:500]}, 1800)
+    else:
+        return f"unknown tool {name}", True
+    d = res.get("decision", "?")
+    if d in ("answered",):
+        return res.get("output", ""), bool(res.get("rc"))
+    head = f"[{d}] {res.get('note', '')}".rstrip()
+    body = res.get("output", "")
+    ok = d in ("approved", "approved-edited", "auto", "dry-run-only") and not res.get("rc")
+    return (head + ("\n" + body if body else "")), not ok
+
+
+def send(msg: dict) -> None:
+    sys.stdout.write(json.dumps(msg) + "\n")
+    sys.stdout.flush()
+
+
+def main() -> None:
+    for line in sys.stdin:
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        mid, method = m.get("id"), m.get("method")
+        if mid is None:                      # notifications
+            continue
+        if method == "initialize":
+            v = m.get("params", {}).get("protocolVersion")
+            send({"jsonrpc": "2.0", "id": mid, "result": {
+                "protocolVersion": v if v in VERSIONS else VERSIONS[1],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "pvem", "version": "1"},
+                "instructions": "Proxmox cluster tools. Reads are answered directly; pvem_run asks the human operator."}})
+        elif method == "ping":
+            send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        elif method == "tools/list":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}})
+        elif method == "tools/call":
+            p = m.get("params", {})
+            text, err = call(str(p.get("name")), p.get("arguments") or {})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": text[:200_000]}],
+                                                         "isError": err}})
+        else:
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}})
+
+
+if __name__ == "__main__":
+    main()

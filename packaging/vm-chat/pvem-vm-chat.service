@@ -1,0 +1,20 @@
+[Unit]
+Description=PVEM disposable VM chat lifecycle supervisor
+RefuseManualStart=yes
+ConditionPathExists=/etc/pvem-crescendo/vm-chat.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I -B /usr/lib/pvem-vm-chat/crescendo/vm_chat_site.py
+StandardInput=null
+StandardOutput=null
+StandardError=null
+StateDirectory=pvem-vm-chat
+StateDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+Restart=no
+KillMode=mixed
+TimeoutStopSec=25min

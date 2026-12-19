@@ -1,0 +1,21 @@
+{
+  "format" : "crescendo.workflow.v1",
+  "name" : "Provision VM",
+  "steps" : [
+    {
+      "kind" : "plan"
+    },
+    {
+      "kind" : "approval"
+    },
+    {
+      "kind" : "apply"
+    },
+    {
+      "kind" : "verifyGuest"
+    },
+    {
+      "kind" : "ansible"
+    }
+  ]
+}

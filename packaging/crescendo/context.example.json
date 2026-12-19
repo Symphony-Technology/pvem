@@ -1,0 +1,13 @@
+{
+  "site": "northwind-lab",
+  "workspace": "northwind",
+  "environment": "development",
+  "stack": "storefront",
+  "change": "CHG-104",
+  "node": "edge-01",
+  "route": {"kind": "mesh", "provider": "netbird", "host": "ops.example.invalid", "port": 22},
+  "expires": 0,
+  "operators": [],
+  "devices": {},
+  "provision": null
+}

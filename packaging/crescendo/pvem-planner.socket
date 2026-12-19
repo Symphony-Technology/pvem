@@ -1,0 +1,13 @@
+[Unit]
+Description=PVEM Terraform plan requests from the local bridge
+
+[Socket]
+ListenStream=/run/pvem-planner.sock
+SocketUser=pvem-bridge
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

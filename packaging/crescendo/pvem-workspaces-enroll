@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""Local site-console entry point. The bundle manager requires root and a TTY."""
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/pvem-workspaces"))
+from crescendo.enrollment_bundle import main
+
+sys.exit(main())

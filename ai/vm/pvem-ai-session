@@ -1,0 +1,24 @@
+#!/bin/sh
+# pvem-ai-session: the ONLY thing the chat key may run (sshd forced command, user ai).
+# Allowed: "claude", "codex", "login claude|codex". No shell, no other commands.
+set -eu
+set -f
+. /etc/profile.d/pvem-ai.sh
+req=${SSH_ORIGINAL_COMMAND:-claude}
+case "$req" in
+  claude|codex) tool=$req ;;
+  "login claude") exec claude auth login --claudeai ;;
+  "login codex")  exec codex login --device-auth ;;
+  *) echo "pvem-ai: only the AI chat is available here" >&2; exit 2 ;;
+esac
+# the session's API key (if any) was injected for this VM only; read it and remove the file
+f=/run/pvem-ai/key-$tool
+if [ -r "$f" ]; then
+  k=$(cat "$f"); rm -f "$f"
+  if [ "$tool" = claude ]; then export ANTHROPIC_API_KEY="$k"; else export OPENAI_API_KEY="$k"; fi
+  k=
+fi
+stty susp undef 2>/dev/null || true      # no Ctrl-Z: there is no shell to suspend to
+export LANG=C.UTF-8
+cd "$HOME/work"
+exec "$tool"

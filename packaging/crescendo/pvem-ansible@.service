@@ -1,0 +1,32 @@
+[Unit]
+Description=PVEM ansible readiness request
+
+[Service]
+User=pvem-ansible
+Group=pvem-ansible
+ExecStart=/usr/bin/pvem-workspaces serve ansible
+LoadCredential=access:/etc/pvem-crescendo/guest.key
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+RuntimeMaxSec=45
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=64
+LimitCORE=0

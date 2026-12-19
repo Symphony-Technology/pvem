@@ -1,0 +1,8 @@
+# pvem AI sandbox: Codex asks before running anything that isn't a plain read.
+approval_policy = "untrusted"
+sandbox_mode = "workspace-write"
+
+[mcp_servers.pvem]
+command = "/usr/local/bin/pvem-mcp"
+startup_timeout_sec = 20
+tool_timeout_sec = 1800

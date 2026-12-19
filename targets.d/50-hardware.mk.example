@@ -1,0 +1,15 @@
+# Example extension: rename to 50-hardware.mk (or copy into
+# /etc/pve-maint/targets.d/ or ~/.config/pve-maint/targets.d/) to enable.
+# Uses only the helper API from the main Makefile (RUN, NCHG, GRUN, CHG, need, DONE).
+# Lines start with '>' (the library sets .RECIPEPREFIX). Prefix your target names
+# (here: hw-) so they never collide with core targets.
+
+##@ Hardware (extension)
+hw-smart: ## SMART health of every disk per node (skips nodes without smartmontools)
+> $(RUN) 'command -v smartctl >/dev/null || { echo "smartmontools not installed"; exit 0; }; for d in $$(smartctl --scan | cut -d" " -f1); do printf "%-12s " $$d; smartctl -H $$d | grep -E "result|Status" || echo "n/a"; done'
+
+hw-sensors: ## temperatures per node (skips nodes without lm-sensors)
+> $(RUN) 'command -v sensors >/dev/null && sensors || echo "lm-sensors not installed"'
+
+hw-trim: ## discard unused blocks on all mounted filesystems (change: APPLY=1)
+> $(NCHG) 'fstrim -av'$(DONE)

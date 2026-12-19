@@ -1,0 +1,45 @@
+[Unit]
+Description=Publish the approved local PVEM inventory snapshot
+After=pve-cluster.service
+ConditionPathExists=/etc/pvem-crescendo/enabled
+ConditionPathIsSymbolicLink=!/etc/pvem-crescendo/enabled
+
+[Service]
+Type=oneshot
+User=root
+# pmxcfs authenticates the primary GID. Only the private reader/ directory
+# and its snapshot use the supplementary group.
+Group=root
+SupplementaryGroups=pvem-reader
+ExecStart=/usr/bin/python3 -I -B /usr/lib/pvem-workspaces/crescendo/local_export.py
+StandardInput=null
+StandardOutput=null
+StandardError=null
+RuntimeDirectory=pvem-local
+RuntimeDirectoryMode=0711
+RuntimeDirectoryPreserve=yes
+UMask=0077
+TimeoutStartSec=25s
+TimeoutStopSec=3s
+# Keep host IPC (including abstract Unix sockets and shared memory) for
+# pmxcfs. Cached reads do not require raw disks or IP sockets.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/pvem-local
+ProtectHome=yes
+DevicePolicy=closed
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/etc/pvem-crescendo/reader.token -/etc/pvem-crescendo/provision.token -/etc/pvem-crescendo/planner-credentials.json -/etc/pvem-crescendo/guest.key -/etc/pvem-crescendo/awx.token
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+LimitCORE=0

@@ -1,0 +1,32 @@
+[Unit]
+Description=PVEM reader request
+
+[Service]
+User=pvem-reader
+Group=pvem-reader
+ExecStart=/usr/bin/pvem-workspaces serve reader
+LoadCredential=api-token:/etc/pvem-crescendo/reader.token
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+RuntimeMaxSec=60
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=128M
+TasksMax=8
+LimitCORE=0
