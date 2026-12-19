@@ -52,6 +52,13 @@ section 6 of [docs/ROLLBACK.md](docs/ROLLBACK.md).
   mode, and logged to `/var/log/pve-maint/policy.log` as `config-set`. Needs
   root; non-interactive commands are unchanged.
 
+### Docs
+- `docs/AGENT-SPLIT.md` (design proposal, no code): keep the root agent on
+  each node small, move the Terraform planner, Ansible runner and AWX reader
+  to the Crescendo worker VM under their own users, hand jobs off from the
+  root CLI with the same commands, operator roles with root as break-glass,
+  a `[crescendo]` policy section, migration steps and open questions.
+
 ### Tests
 - `tests/test_settings.py`: TOML edits that keep comments, strict config
   validation, menu rows and locks, profile and site writes with audit,

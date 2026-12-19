@@ -71,6 +71,10 @@ Planned sections, same model:
 | `maintenance` | `reboot` (never, if-needed, always), `guest_action`, `allow_removals`, rollout `gate` |
 | `updates` | allowed channels, automatic pvem self-update on or off |
 | `crescendo` | which remote actions a paired Mac may request (sessions, logs, observer, maintenance, clone), maximum grant lifetime |
+| `roles` | `admin`, `operator`, `read_only` per login or Crescendo operator, root as break-glass |
+
+Where the Terraform and Ansible runners should live, how root on the CLI hands jobs to them, and
+the proposed `[crescendo]` and `[roles]` sections: [AGENT-SPLIT.md](AGENT-SPLIT.md).
 
 ## Where policy lives
 
