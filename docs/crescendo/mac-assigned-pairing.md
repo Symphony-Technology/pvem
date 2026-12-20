@@ -20,7 +20,9 @@ check below, authorized non-root users should run `sudo /usr/sbin/pvem connectio
    unassigned. It creates no grant. Existing configurations keep their
    original scope, reader source and device policy.
 2. Run `pvem connections` and check for **Awaiting Mac scope**. Start
-   `pvem pair` for LAN or `pvem pair --netbird` for an approved mesh peer.
+   `pvem pair` and select **2** for direct Mac pairing on the configured
+   LAN or NetBird route. The `pvem pair --netbird` shortcut also works on
+   an approved mesh.
    Only this attended built-in flow can assign a new scope. Keep the console
    private. Never record the code, response or fingerprints.
 3. On a CW2-capable Mac select or enter the intended workspace, environment

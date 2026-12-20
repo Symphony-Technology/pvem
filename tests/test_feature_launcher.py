@@ -80,6 +80,7 @@ class Launcher(unittest.TestCase):
 
     def test_no_elevation_for_unknown_arguments_or_make_targets(self):
         for command in (["update", "APPLY=1"], ["shell"], ["pair", "other"], ["setup", "--help"],
+                        ["pair", "core"], ["pair", "core", "core.example"], ["pair", "core", "sync", "--yes"],
                         ["enable", "crescendo", "EXTRA=x"], ["pair", "revoke", "invalid key", "mac-read"],
                         ["pair", "--netbird", "--peer", "8.8.8.8"], ["pair", "--netbird", "--peer", "private;id"],
                         ["crescendo", "logs", "enable", "--follow"]):

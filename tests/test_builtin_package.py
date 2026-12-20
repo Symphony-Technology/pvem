@@ -31,7 +31,8 @@ elif args[0] == "--extract":
     # These modules and units belong only to the combined pve-maint package.
     for path in Path(args[1]).rglob("*"):
         if path.name.startswith(("pvem-logs", "pvem-local")) or path.name in {
-            "log_access.py", "log_events.py", "site_discovery.py", "site_operator.py", "local_snapshot.py", "local_export.py"
+            "log_access.py", "log_events.py", "site_discovery.py", "site_operator.py", "local_snapshot.py", "local_export.py",
+            "core_pair.py", "core_transport.py", "core-pairing.md"
         }:
             sys.exit("Unexpected built-in file in preview package: " + path.name)
     shutil.copytree(*args[1:], dirs_exist_ok=True, ignore=shutil.ignore_patterns("DEBIAN"))
@@ -74,7 +75,7 @@ exec /usr/bin/install "$@"
     def test_single_package(self):
         control = (self.control / "control").read_text()
         self.assertIn("Package: pve-maint\n", control)
-        self.assertIn("Version: 2.14.0\n", control)
+        self.assertIn("Version: 2.15.0\n", control)
         self.assertIn("Conflicts: pvem-workspaces, pvem-vm-chat\n", control)
         self.assertNotIn("Replaces:", control)
         self.assertIn("openssh-server", control)
@@ -87,14 +88,45 @@ exec /usr/bin/install "$@"
                      "pvem-vm-chat/crescendo/vm_chat_site.py", "pvem-workspaces/crescendo/direct_pair.py"):
             self.assertTrue((self.lib / path).is_file(), path)
         for name in ("pvem_features.py", "crescendo/feature.py", "crescendo/site_discovery.py",
+                     "crescendo/core_pair.py", "crescendo/core_transport.py",
                      "crescendo/site_setup.py", "crescendo/site_ssh.py", "crescendo/log_access.py",
                      "crescendo/log_events.py", "crescendo/local_snapshot.py", "crescendo/local_export.py"):
             self.assertEqual((self.lib / "pvem-workspaces" / name).read_bytes(), (ROOT / name).read_bytes())
-        for guide in ("built-in.md", "agent-logs.md"):
+        for guide in ("built-in.md", "agent-logs.md", "core-pairing.md"):
             self.assertEqual((self.root / "usr/share/doc/pve-maint" / guide).read_bytes(),
                              (ROOT / "docs/crescendo" / guide).read_bytes())
         self.assertEqual(list((self.root / "etc/pvem-crescendo").rglob("*.*")), [])
         self.assertFalse((self.root / "etc/pvem-crescendo/enabled").exists())
+
+    def test_core_pairing_installs_offline(self):
+        # Only import the extracted payload. No source tree on sys.path,
+        # no private identity, no pairing prompt and no network.
+        library = self.lib / "pvem-workspaces"
+        program = """
+import sys
+def offline(event, args):
+    if event.startswith("socket."):
+        raise AssertionError(event)
+sys.addaudithook(offline)
+sys.path.insert(0, sys.argv[1])
+from crescendo import core_pair, core_transport, feature
+assert callable(core_pair.run) and callable(core_transport.Client)
+assert feature._parse(("pair",)) == ("pair", ())
+for suffix in ((), ("start",), ("status",), ("sync",), ("revoke",)):
+    try:
+        feature._parse(("pair", "core", *suffix))
+    except feature.Refused:
+        continue
+    raise AssertionError("Unexpected pairing subcommand")
+"""
+        subprocess.run([sys.executable, "-I", "-B", "-c", program, str(library)],
+                       env=self.env, cwd=self.base, stdin=subprocess.DEVNULL, check=True, timeout=10)
+        for name in ("core", "core-pairing"):
+            self.assertFalse((self.root / "etc/pvem-crescendo" / name).exists())
+        for hook in ("postinst", "prerm"):
+            text = (self.control / hook).read_text()
+            self.assertNotIn("pvem pair", text)
+            self.assertNotIn("core_pair", text)
 
     def test_console_provisioning_payload(self):
         for dest, src in (
@@ -145,6 +177,13 @@ exec /usr/bin/install "$@"
         help_text = "\n".join(run(wrapper, "help"))
         self.assertIn("pvem setup crescendo", help_text)
         self.assertIn("Configure the worker and grant lifetime", help_text)
+        self.assertIn("pvem help crescendo core", help_text)
+        self.assertEqual(run(wrapper, "help", "crescendo", "core"),
+                         (ROOT / "docs/crescendo/core-pairing.md").read_text().splitlines())
+        self.assertNotIn("pvem pair core", help_text)
+        self.assertIn("Open guided pairing", help_text)
+        for args in (["pair"], ["pair", "--netbird"], ["pair", "revoke", "inventory", "mac-read"]):
+            self.assertEqual(run(wrapper, *args), ["-I", "-B", LAUNCHER, *args])
         self.assertEqual(run(wrapper, "help", "setup", "crescendo"),
                          (ROOT / "docs/crescendo/built-in.md").read_text().splitlines())
         self.assertEqual(run(wrapper, "help", "crescendo", "logs"),

@@ -1,5 +1,17 @@
 # Changelog
 
+## PVEM 2.15.0
+
+- Run `pvem pair` at a private worker console for guided
+  [outbound Core pairing](docs/crescendo/core-pairing.md), direct Mac
+  pairing, Core status or withdrawal. See `pvem help crescendo core`.
+- The worker connects to the Core IP or domain over mutual TLS and
+  checks the relay certificate pin. The console waits for approval,
+  confirmation and receipt. Run `pvem pair` again to resume.
+- Installing or updating opens no new listener and initiates no pairing.
+  Core pairing grants no resource access and preserves existing Mac
+  pairings. This feature is available only in the combined package.
+
 ## PVEM 2.14.0
 
 ### Node provisioning

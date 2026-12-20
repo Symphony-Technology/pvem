@@ -4,7 +4,25 @@ Reopen this guide with `pvem help crescendo`. One `pve-maint` package
 includes Workspaces and the VM chat adapter. Installation creates service
 accounts and opens no Crescendo listener. Opt in on the chosen worker only.
 
-**PVEM 2.14.0.** On a verified Proxmox member,
+**PVEM 2.15.0.** Run `pvem pair` at the private local administrator
+console. Review any prompt to enable Crescendo, especially if the worker
+already has a Mac configuration that could reactivate services.
+
+1. **Pair or resume with a Core.** Read `pvem help crescendo core` for
+   relay and certificate setup. Enter the Core IP or domain and port.
+   On first use without a saved configuration, supply the Core UUID,
+   worker UUID and independently verified relay certificate pin.
+   PVEM can generate a new worker UUID. Keep the console open during
+   operator review, confirmation and receipt. Run `pvem pair` again
+   to resume. This pairing grants no resource access and opens no
+   worker listener.
+2. **Pair a Mac directly.** Follow sections 2–7 for CW2 and CW1.
+   Direct pairing uses a separate connection and its own permissions.
+3. **Check Core status.** Inspect the local pairing record.
+4. **Revoke Core pairing.** Confirm withdrawal with the Core operator.
+   Local status and withdrawal remain available while disabled.
+
+On a verified Proxmox member,
 new setup uses local inventory snapshots. **No PVE API token is needed.**
 Setup configures only the current worker. A cluster update
 can deliver files to other nodes but grants no Mac access to them.
@@ -52,8 +70,8 @@ and redirection. Synchronize clocks.
   policy. Only sudo handles its authentication prompt. If sudo is missing
   or access is denied, have an administrator run the commands as root.
   PVEM grants no sudo privileges.
-- **Read commands** run as the caller. For the full scope, grant and
-  recovery checks in this guide, use `pvem connections` as root or
+- **Direct status and connection checks** run as the caller. For the full
+  scope, grant and recovery checks, use `pvem connections` as root or
   `sudo /usr/sbin/pvem connections` from an authorized regular login.
   Service status alone cannot establish whether a grant exists.
 
@@ -167,10 +185,12 @@ In Workspaces Direct choose **Connections → Proxmox → Pair agent** or
 **LAN** with the site's provider or **Mesh** with provider `netbird`,
 then **Save network** and **Use for this stack**.
 
-- LAN — Run `pvem pair`. Choose **Nearby → Search this LAN** on the Mac.
+- LAN — Run `pvem pair` and select **2**.
+  Choose **Nearby → Search this LAN** on the Mac.
   If Avahi or Bonjour is unavailable, use **Enter address** with the
   approved private worker IPv4.
-- NetBird — Run `pvem pair --netbird` and enter the expected Mac NetBird
+- NetBird — Select **2** in `pvem pair` on a NetBird worker or run
+  `pvem pair --netbird`. Enter the expected Mac NetBird
   IPv4 or use `pvem pair --netbird --peer IPv4` with that address.
   **Check direct peers** reads local NetBird status. Select the connected
   P2P worker. Mesh has no manual override. The worker checks the source
@@ -209,7 +229,7 @@ even when the same command succeeded at a root console. The 2.13.1
 exporter uses root as its primary group and publishes the snapshot under
 `/run/pvem-local/reader/`. The reader still runs as `pvem-reader` with
 no access to run the exporter.
-Update to 2.14.0 using section 1. Keep the contexts and keys intact.
+Update using section 1. Keep the contexts and keys intact.
 
 1. At the private worker console, run `pvem enable crescendo`. Confirm
    `ENABLE` only if the saved source, address and port match your review.

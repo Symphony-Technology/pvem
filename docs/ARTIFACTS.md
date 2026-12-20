@@ -23,7 +23,7 @@ origin, licensing, image hygiene and checksums before signing. The helper
 streams the files and refuses inconsistent checksums or an existing manifest.
 
 Run the following **manually on the publishing station**, with a verified
-checkout of PVEM 2.14.0 and Python 3.11+. Set the three paths locally.
+checkout of PVEM 2.15.0 and Python 3.11+. Set the three paths locally.
 Use a dedicated offline Ed25519 signing key. Transfer only the signed
 release files to the upload station if signing is offline.
 

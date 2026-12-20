@@ -17,6 +17,7 @@ for component in workspaces vm-chat; do
 done
 L="$R/usr/lib/pvem-workspaces"
 install -m 0644 "$SRC/pvem_features.py" "$L/"
+install -m 0644 "$SRC"/crescendo/{core_pair,core_transport}.py "$L/crescendo/"
 install -m 0644 "$SRC"/crescendo/{feature,site_discovery,site_operator,site_setup,site_ssh,log_access,log_events,local_snapshot,local_export}.py "$L/crescendo/"
 install -m 0644 "$SRC"/packaging/builtin/{pvem-crescendo-ssh.service,pvem-logs.socket,pvem-logs@.service} \
   "$SRC"/packaging/builtin/pvem-local{.socket,@.service,-export.service,-export.timer} "$R/usr/lib/systemd/system/"
@@ -45,7 +46,7 @@ install -m 0644 "$SRC"/agent.d.examples/*.example "$R/usr/share/pve-maint/agent.
 install -d -m 0755 "$R/usr/share/pve-maint/docs.d"
 install -m 0644 "$SRC"/docs.d/*.toml "$R/usr/share/pve-maint/docs.d/"
 install -m 0644 "$SRC"/*.md "$R/usr/share/doc/pve-maint/"
-install -m 0644 "$SRC"/docs/crescendo/{built-in,agent-logs,mac-assigned-pairing,direct-pairing}.md "$R/usr/share/doc/pve-maint/"
+install -m 0644 "$SRC"/docs/crescendo/{built-in,agent-logs,mac-assigned-pairing,direct-pairing,core-pairing}.md "$R/usr/share/doc/pve-maint/"
 install -m 0644 "$SRC/packaging/pve-maint-agent.service" "$SRC/packaging/pve-maint-ai-ensure.service" "$R/usr/lib/systemd/system/"
 install -m 0600 "$SRC/packaging/agent.toml" "$R/etc/pve-maint/agent.toml"
 # -I: isolated mode (ignores PYTHON* env vars and user site-packages)
@@ -71,6 +72,7 @@ case "${1-}" in
     if [ "${2-}" = provision ]; then exec /bin/cat /usr/share/doc/pve-maint/PROVISION.md; fi
     if [ "${2-}" = crescendo ]; then
       case "${3-}" in
+        core) exec /bin/cat /usr/share/doc/pve-maint/core-pairing.md ;;
         logs) exec /bin/cat /usr/share/doc/pve-maint/agent-logs.md ;;
         pairing) exec /bin/cat /usr/share/doc/pve-maint/mac-assigned-pairing.md ;;
       esac
@@ -85,9 +87,13 @@ Crescendo
   pvem enable crescendo          Enable Crescendo
   pvem setup crescendo           Configure the worker and grant lifetime
   pvem connections               Check the assigned scope and both grants
-  pvem pair [--netbird [--peer IPv4]]
-                                 Choose scope on the Mac for a new worker (CW2)
-                                 Match the saved scope for an existing worker (CW1)
+  pvem pair                      Open guided pairing on the worker console
+                                 1  Pair or resume with a Core by IP or domain
+                                 2  Pair a Mac directly over LAN or NetBird
+                                 3  Check local Core status
+                                 4  Revoke the Core pairing
+  pvem pair --netbird [--peer IPv4]
+                                 Use the direct NetBird shortcut for a Mac
   pvem crescendo status          Check readiness
   pvem crescendo logs [--follow] View local events
   pvem crescendo logs status     Check the paired reader's permission
@@ -95,6 +101,7 @@ Crescendo
   pvem crescendo logs disable    Revoke event access for that reader
   pvem disable crescendo         Disable Crescendo
   pvem help crescendo            Read the setup guide
+  pvem help crescendo core       Review outbound pairing and identity requirements
   pvem help crescendo pairing    Review CW2 and CW1 pairing and recovery
   pvem help crescendo logs       Review remote log sharing
 HELP

@@ -7,7 +7,8 @@ import signal
 import sys
 
 HELP = """Use a private local console outside SSH. Run as root or use your regular login.
-Changes use existing sudo permissions. If sudo is absent, use root. Reads run as you.
+Changes and private Core pairing status use existing sudo permissions. If sudo is absent, use root.
+Run pvem pair for guided Core or direct Mac pairing. See pvem help crescendo core.
 New workers use the pvem-cw-operator service account. No Linux login is requested.
 Choose workspace, environment and stack on the Mac with CW2. Approve at the console.
 For an existing worker, CW1 keeps the saved scope. See pvem help crescendo pairing."""

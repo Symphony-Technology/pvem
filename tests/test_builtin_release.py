@@ -24,12 +24,15 @@ class BuiltinRelease(unittest.TestCase):
     def test_release_matches_updater_and_signed_checks(self):
         with patch.object(pvem_update, "git", side_effect=self.show):
             version, notes = pvem_update.release(ROOT, "a" * 40)
-        self.assertEqual(version, "2.14.0")
+        self.assertEqual(version, "2.15.0")
         self.assertEqual({b.pm.VERSION, pvem_cli.VERSION}, {version})
         # The installed agent refuses to import from a non-root checkout.
         self.assertIn(f'AGENT_VERSION = "{version}"', (ROOT / "pve_maint_agent.py").read_text().splitlines())
         for command in ("enable", "disable", "status", "--follow"):
             self.assertIn(f"pvem crescendo logs {command}", notes)
+        for command in ("pvem help crescendo core", "`pvem pair`", "Core IP or domain"):
+            self.assertIn(command, notes)
+        self.assertNotIn("pvem pair core", notes)
         for guidance in ("pvem-cw-operator", "private local console outside SSH", "CW2-", "CW1-",
                          "local export failed", "pvem enable crescendo", "20–29",
                          "sudo /usr/sbin/pvem update APPLY=0"):
@@ -37,6 +40,9 @@ class BuiltinRelease(unittest.TestCase):
         for name in ("README.md", "docs/crescendo/built-in.md"):
             guide = (ROOT / name).read_text()
             self.assertIn(f"**PVEM {version}.**", guide)
+            self.assertIn("pvem help crescendo core", guide)
+            self.assertIn("`pvem pair`", guide)
+            self.assertNotIn("pvem pair core", guide)
             self.assertIn("local export failed", guide)
         for name, digest in b.CHECKS.items():
             self.assertEqual(b.sha((ROOT / "agent.d.examples" / (name + ".example")).read_bytes()), digest)
@@ -60,7 +66,7 @@ class BuiltinRelease(unittest.TestCase):
             b.main()
             self.assertIn("Preview complete", output.getvalue())
             guard.assert_called_once_with(False)
-            check.assert_called_once_with(info, "edge", "2.14.0")
+            check.assert_called_once_with(info, "edge", "2.15.0")
             checkout.return_value = "b" * 40
             with self.assertRaisesRegex(b.pm.Abort, "exact reviewed checkout"):
                 b.main()
@@ -76,8 +82,8 @@ class BuiltinRelease(unittest.TestCase):
     def test_review_hands_only_pending_nodes_to_patch_bootstrap(self):
         checkout = Path(self.enterContext(tempfile.TemporaryDirectory()))
         base, target = "a" * 40, "b" * 40
-        nodes = {"worker": ("2.13.1", base, []), "legacy": ("2.12.0", base, []),
-                 "current": ("2.14.0", target, [])}
+        nodes = {"worker": ("2.14.0", base, []), "legacy": ("2.12.0", base, []),
+                 "current": ("2.15.0", target, [])}
 
         def git(folder, command, *args):
             if command == "show":
@@ -94,8 +100,8 @@ class BuiltinRelease(unittest.TestCase):
               patch.object(output, "isatty", return_value=True), patch("builtins.input", return_value="update"),
               patch.object(subprocess, "run") as launch):
             pvem_update.update(checkout, preview=False)
-        self.assertIn("2.13.1 (aaaaaaaaaaaa) -> 2.14.0", output.getvalue())
-        self.assertEqual([c.args for c in inspect.call_args_list], [("2.14.0",), ("2.14.0",)])
+        self.assertIn("2.14.0 (aaaaaaaaaaaa) -> 2.15.0", output.getvalue())
+        self.assertEqual([c.args for c in inspect.call_args_list], [("2.15.0",), ("2.15.0",)])
         repo.assert_any_call(checkout, "merge-base", "--is-ancestor", base, target)
         repo.assert_any_call(checkout, "checkout", "--detach", target)
         launch.assert_called_once_with(

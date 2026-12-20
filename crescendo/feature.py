@@ -47,16 +47,18 @@ EVENTS = frozenset(
     f"{stage} {result}"
     for stage in ("enable", "disable", "setup", "pair", "legacy", "sockets", "dedicated SSH",
                   "verification", "pairing route", "pairing exchange", "logs enable", "logs disable",
-                  "local export")
+                  "local export", "core enrollment", "core status", "core revoke")
     for result in ("started", "complete", "cancelled", "failed")
 ) | frozenset((*_EXPORT_FAILURES.values(), _EXPORT_UNKNOWN, _SNAPSHOT_FAILED))
-USAGE = """Crescendo is optional. Enable it, complete setup, then pair at the local console.
+USAGE = """Crescendo is optional. Choose Core enrollment or direct Mac pairing at the local console.
 Usage
   pvem features
   pvem enable crescendo | pvem disable crescendo
+  pvem pair                    Guided Core or Mac pairing, status and withdrawal
+  pvem help crescendo core
   pvem setup crescendo
   pvem connections
-  pvem pair [--netbird [--peer IPv4]]
+  pvem pair --netbird [--peer IPv4]
   pvem pair invite|approve|revoke KEY DEVICE
   pvem crescendo status | pvem crescendo logs [--follow]
   pvem crescendo logs enable|disable|status"""
@@ -101,7 +103,7 @@ def _prompt(message):
         raise Refused("Use a local console with line input.")
     termios.tcflush(0, termios.TCIFLUSH)
     print(message, end=" ", flush=True)
-    raw = os.read(0, 80)
+    raw = os.read(0, 256)
     if not raw.endswith(b"\n"):
         raise Refused("No complete confirmation received.")
     return raw[:-1].decode("ascii")
@@ -512,6 +514,7 @@ def _report_empty_slots(config):
 def _status(connections):
     active = enabled()
     print("Crescendo", "enabled" if active else "disabled")
+    print("For outbound Core enrollment and status, run pvem pair.")
     states = _states()
     for unit, state in zip(MANAGED, states):
         print(unit, state)
@@ -614,8 +617,55 @@ def _pair(args):
     _event("pairing exchange complete")
 
 
-def _change(action, args, fd):
-    if action == "logs enable":
+def _pair_choice():
+    print("Pair this PVEM worker")
+    print("  1  Crescendo Core    Start or resume outbound pairing")
+    print("  2  Mac               Direct pairing over LAN or NetBird")
+    print("  3  Core status       Inspect the saved pairing offline")
+    print("  4  Revoke Core       Withdraw a pairing or retry delivery")
+    choice = _prompt("Choose 1–4, or press Return to cancel.")
+    if not choice:
+        raise KeyboardInterrupt()
+    if choice not in ("1", "2", "3", "4"):
+        raise Refused("Choose a listed pairing option.")
+    return choice
+
+
+def _guided_pair(fd):
+    choice = _pair_choice()
+    if choice in ("1", "2") and not enabled():
+        print("Crescendo is disabled. Review enablement first. Existing direct Mac services may resume.")
+        _change("enable", (), fd, guided=True)
+    if choice == "2":
+        try:
+            route = _ready()
+        except Refused as issue:
+            print(issue)
+            if _prompt("Type SETUP to review direct Mac service setup, or press Return to stop.") != "SETUP":
+                raise
+            _change("setup", (), fd)
+            route = _ready()
+        return _pair(("--netbird",) if route.kind == "mesh" else ())
+
+    from . import core_pair, core_transport
+    action = {"1": "enrollment", "3": "status", "4": "revoke"}[choice]
+    _event("core " + action + " started")
+    try:
+        core_pair.run(action, ctx.BASE / "core", ctx.BASE / "core-pairing",
+                      _prompt, _confirm, online=enabled())
+    except KeyboardInterrupt:
+        _event("core " + action + " cancelled")
+        raise
+    except (core_pair.PairingError, core_transport.TransportError) as exc:
+        _event("core " + action + " failed")
+        raise Refused(f"{exc} Run pvem pair to review or resume.") from None
+    _event("core " + action + " complete")
+
+
+def _change(action, args, fd, *, guided=False):
+    if action == "pair" and not args:
+        _guided_pair(fd)
+    elif action == "logs enable":
         _enable_logs()
     elif action == "logs disable":
         print("Revoke remote agent log access and stop its socket. Device grants stay paired.")
@@ -636,14 +686,16 @@ def _change(action, args, fd):
         try:
             reviewed = _ready()
         except Refused as exc:
-            print(exc)
+            if not guided:
+                print(exc)
             print("Enable Crescendo without starting services or opening a network listener.")
             _confirm("ENABLE")
             if active:
                 _mark(fd, False)
             _stop()
             _mark(fd, True)
-            print("Crescendo enabled. Run pvem setup crescendo to configure the dedicated services.")
+            print("Crescendo enabled." if guided else
+                  "Crescendo enabled. Run pvem setup crescendo to configure the dedicated services.")
             return
         print("Inventory source", reviewed.source)
         if reviewed.local:
@@ -730,7 +782,8 @@ def main(argv):
             if isinstance(error, (Refused, log_access.AccessError)):
                 message = str(error)
             elif isinstance(error, KeyboardInterrupt):
-                message = "Cancelled. Check pvem crescendo status before retrying."
+                message = ("Cancelled. Run pvem pair to review or resume." if args == ("pair",)
+                           else "Cancelled. Check pvem crescendo status before retrying.")
             else:
                 message = "Crescendo operation failed. Check setup and pvem crescendo logs."
             print(message, file=sys.stderr)
