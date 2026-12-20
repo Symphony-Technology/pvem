@@ -47,7 +47,7 @@ PIPE_FILTERS = {"grep", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "colu
 # flags that turn a read-only program into a writer or executor
 BAD_FLAGS = {"find": ("-delete", "-exec", "-execdir", "-ok", "-fprint", "-fls"), "journalctl": ("--vacuum", "--rotate", "--flush"),
              "dmesg": ("-c", "-C", "--clear"), "sort": ("-o", "--output"), "ping": ("-f",), "ethtool": ("-s", "-K", "-E", "-e", "--change")}
-SECRET_PATH = re.compile(r"/etc/pve/priv|/etc/pve-maint/secrets|\.cred\b|shadow|gshadow|/root/\.ssh|authorized_keys|id_(rsa|ed25519|ecdsa)"
+SECRET_PATH = re.compile(r"/etc/pve/priv|/etc/pve-maint/secrets|pve-maint/(?:provision|artifacts)|\bpvem\s+provision\b|\.cred\b|shadow|gshadow|/root/\.ssh|authorized_keys|id_(rsa|ed25519|ecdsa)"
                          r"|\.pem\b|\.key\b|token|passw|credentials|auth\.json|\.claude|\.codex|/etc/ssl/private|cipassword|apikey|api_key",
                          re.I)
 # a program in command position: line start or after ; | & ( ` $( , optionally behind wrappers / VAR=x
@@ -168,7 +168,7 @@ def sandboxed(command: str, timeout: int = 60) -> str:
     props = ["ProtectSystem=strict", "ProtectHome=read-only", "PrivateTmp=yes", "PrivateNetwork=yes",
              "NoNewPrivileges=yes", "ProtectKernelModules=yes", "ProtectKernelTunables=yes", "ProtectClock=yes",
              "ProtectHostname=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes", "MemoryMax=256M", "TasksMax=64",
-             "CPUQuota=50%", f"RuntimeMaxSec={timeout}", "InaccessiblePaths=-/etc/pve/priv -/etc/pve-maint/secrets -/root/.ssh",
+             "CPUQuota=50%", f"RuntimeMaxSec={timeout}", "InaccessiblePaths=-/etc/pve/priv -/etc/pve-maint/secrets -/etc/pve-maint/artifacts -/var/lib/pve-maint/artifacts -/etc/pve-maint/provision -/var/lib/pve-maint/provision -/var/lib/pve-maint/provision-drafts -/root/.ssh",
              "CapabilityBoundingSet=~CAP_SYS_BOOT CAP_SYS_MODULE CAP_SYS_TIME CAP_SYS_PTRACE CAP_SETPCAP CAP_MAC_ADMIN CAP_NET_ADMIN CAP_SYS_ADMIN"]
     argv = ["systemd-run", "--quiet", "--pipe", "--wait", "--collect", "--service-type=exec"]
     for p in props:

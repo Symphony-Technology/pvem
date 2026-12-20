@@ -1,4 +1,48 @@
-# PVEM 2.13.1
+# PVEM 2.14.0
+
+## Review before updating
+
+This version includes standalone and no-quorum handling, AI sandbox
+policies, the shell settings menu and the standalone AI verification fix.
+Review CHANGELOG.md and site configuration, especially the AI node and
+repository defaults. A recorded revision from before the Git history
+replacement requires the one-time migration in docs/ROLLBACK.md section 4.
+Use the new trusted checkout for both the upgrade preview and installation.
+Ordinary updates still require a common history and refuse downgrades.
+
+## Optional node provisioning
+
+For optional MinIO or S3 staging, see `pvem help provision stage`.
+Provide python3-boto3, a separate read-only identity, CA, public signer,
+dedicated bucket and version pin. `pvem provision stage` requires local
+approval before writing a verified release. No import or boot follows.
+
+The embedded AI can read and propose edits only in an explicitly prepared
+deployment draft directory. See `pvem help provision`. Each write requires
+a fresh local code after review of the full path and diff. Signing and
+deployment stay manual. Check CPU, RAM, MAC, firewall and cloud-init
+on the stopped clone before approving boot.
+
+Read `pvem help provision` on the destination node. The package adds a
+local controller, Terraform module and provider lock, and a fixed Ansible
+playbook. Updates install no Terraform binary, provider, Ansible Core,
+deployment credentials, signed site inputs or new service. They never
+run this workflow. Complete or reconcile pending jobs before upgrading.
+
+Use a named private console login with approved sudo. After staging the
+reviewed tools, isolated S3 backend, scoped identities and signed release,
+`pvem provision plan` previews a stopped full clone. `pvem provision apply`
+requires approval of a fresh plan. Review boot separately. Only after
+independent guest verification and a signed guest handoff can
+`pvem provision configure` install a non-root environment file and check
+convergence. There is no remote apply or automatic service start.
+
+For recovery, check `pvem provision status`. Stop on uncertain results,
+preserve receipts and reconcile the VM, state and guest file. Withdraw
+access by removing the site approvals and revoking the dedicated credentials.
+An update cannot undo VM changes. See PROVISION.md and ROLLBACK.md.
+
+## Earlier Crescendo guidance
 
 ## Retry an approved local setup
 

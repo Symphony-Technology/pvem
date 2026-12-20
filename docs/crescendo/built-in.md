@@ -4,7 +4,7 @@ Reopen this guide with `pvem help crescendo`. One `pve-maint` package
 includes Workspaces and the VM chat adapter. Installation creates service
 accounts and opens no Crescendo listener. Opt in on the chosen worker only.
 
-**PVEM 2.13.1.** On a verified Proxmox member,
+**PVEM 2.14.0.** On a verified Proxmox member,
 new setup uses local inventory snapshots. **No PVE API token is needed.**
 Setup configures only the current worker. A cluster update
 can deliver files to other nodes but grants no Mac access to them.
@@ -209,7 +209,7 @@ even when the same command succeeded at a root console. The 2.13.1
 exporter uses root as its primary group and publishes the snapshot under
 `/run/pvem-local/reader/`. The reader still runs as `pvem-reader` with
 no access to run the exporter.
-Update to 2.13.1 using section 1. Keep the contexts and keys intact.
+Update to 2.14.0 using section 1. Keep the contexts and keys intact.
 
 1. At the private worker console, run `pvem enable crescendo`. Confirm
    `ENABLE` only if the saved source, address and port match your review.

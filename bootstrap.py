@@ -282,7 +282,7 @@ def main():
     check(os.geteuid()==0,"run as root on a Proxmox node")
     revision=checkout_revision()
     if args.upgrade:
-        check(args.apply and args.nodes and re.fullmatch("[0-9a-f]{40}",args.upgrade)
+        check(args.nodes and re.fullmatch("[0-9a-f]{40}",args.upgrade)
               and args.upgrade==revision, "expected the exact reviewed checkout")
         check(KEY.exists(), "update from the original signing host")
     check(args.wait>=0,"wait must be nonnegative")

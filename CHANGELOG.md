@@ -1,6 +1,35 @@
 # Changelog
 
-## Unreleased: feature policies (AI sandbox first)
+## PVEM 2.14.0
+
+### Node provisioning
+
+- Added optional [private artifact staging](docs/ARTIFACTS.md) from
+  MinIO or S3. A pinned signer, version and manifest digest bind the
+  QCOW2, GGUF and checksums. Local approval precedes staged writes.
+  Site artifact identities and buckets are separate from Terraform state.
+
+- Added `deployment_read` and `deployment_propose` to the embedded AI MCP
+  tools. Opt in on a private console to edit VM and guest settings drafts.
+  Each write requires a fresh ticket, exact diff and human confirmation.
+  Draft approval grants no signing or deployment authority.
+
+- Added [local Terraform and Ansible provisioning](docs/PROVISION.md) to
+  `pve-maint`. A named operator can preview and approve a single stopped
+  clone from a signed release, then separately approve a pinned guest
+  configuration after boot. The private ledger records dispatch before
+  mutation. Uncertain outcomes block retries.
+- Shipped the module, provider lock, example, playbook, console commands and
+  help. The site provides tools, an offline provider mirror, credentials,
+  approval keys and isolated state. Existing Mac and agent permissions stay
+  unchanged. No job is enabled by an update.
+- Enabled an exact-revision upgrade preview for the
+  [history migration](docs/ROLLBACK.md#4-updates-after-the-history-was-replaced).
+  Standard updates still check ancestry and refuse downgrades.
+- Included the standalone AI cluster-status verification fix and the
+  following changes already on main since 2.13.1.
+
+### Feature policies (AI sandbox first)
 
 Agent-side policies say what operators, config files and remote requests may
 choose for a feature, and can lock a value. With no policy file nothing
@@ -70,7 +99,7 @@ section 6 of [docs/ROLLBACK.md](docs/ROLLBACK.md).
   concurrent change, no terminal, quorum), session refusals before any VM,
   settings read-back, and the paired-chat check before reservation.
 
-## Unreleased: standalone nodes and clusters without quorum
+### Standalone nodes and clusters without quorum
 
 pve-maint now detects what it runs on and behaves accordingly. Behavior on a
 quorate cluster is unchanged. To undo this change, see section 5 of

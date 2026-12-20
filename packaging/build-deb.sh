@@ -25,6 +25,12 @@ python3 -IB "$SRC/packaging/guard-crescendo.py" "$R"
 install -d -m 0755 "$R/DEBIAN" "$R/usr/lib/pve-maint" "$R/usr/sbin" "$R/usr/lib/systemd/system" \
   "$R/usr/share/pve-maint/targets.d" "$R/usr/share/pve-maint/checks.d" "$R/usr/share/pve-maint/agent.d.examples" \
   "$R/usr/share/doc/pve-maint" "$R/etc/pve-maint"
+install -m 0644 "$SRC/pvem_provision.py" "$SRC/pvem_drafts.py" "$SRC/pvem_artifacts.py" "$R/usr/lib/pve-maint/"
+install -m 0644 "$SRC/crescendo/provision_job.py" "$L/crescendo/"
+install -m 0644 "$SRC/ansible/guest-configure.yml" "$L/ansible/"
+install -d -m 0755 "$R/usr/share/pve-maint/terraform/proxmox-vms"
+install -m 0644 "$SRC"/terraform/proxmox-vms/{main.tf,.terraform.lock.hcl,terraform.tfvars.example} "$R/usr/share/pve-maint/terraform/proxmox-vms/"
+install -m 0644 "$SRC/docs/ARTIFACTS.md" "$SRC/docs/PROVISION.md" "$SRC/docs/ROLLBACK.md" "$R/usr/share/doc/pve-maint/"
 install -m 0644 "$SRC/bootstrap.py" "$SRC/pvem_update.py" "$SRC/pve_maint.py" "$SRC/pve_maint_agent.py" "$SRC/pvem_cli.py" "$SRC/pvem_dashboard.py" "$SRC/pvem_ai.py" "$SRC/pvem_hosts.py" "$SRC/pvem_ai_setup.py" "$SRC/pvem_ai_probe.py" "$SRC/pvem_gate.py" "$SRC/pvem_ops.py" "$SRC/pvem_policy.py" "$SRC/pvem_settings.py" "$R/usr/lib/pve-maint/"
 install -d -m 0755 "$R/usr/lib/pve-maint/crescendo"
 install -m 0644 "$SRC/crescendo/__init__.py" "$SRC/crescendo/context.py" "$R/usr/lib/pve-maint/crescendo/"
@@ -59,7 +65,10 @@ CLI="/usr/lib/pve-maint/pvem_cli.py"
 case "${1-}" in
   "") if [ -t 0 ] && [ -t 1 ]; then exec /usr/bin/python3 -I -B "$CLI" ui; fi ;;
   dashboard|shell|ui|doc|docs|search|params|topics|sections) exec /usr/bin/python3 -I -B "$CLI" "$@" ;;
+  provision) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_provision.py "$@" ;;
   help)
+    if [ "${2-}" = provision ] && [ "${3-}" = stage ]; then exec /bin/cat /usr/share/doc/pve-maint/ARTIFACTS.md; fi
+    if [ "${2-}" = provision ]; then exec /bin/cat /usr/share/doc/pve-maint/PROVISION.md; fi
     if [ "${2-}" = crescendo ]; then
       case "${3-}" in
         logs) exec /bin/cat /usr/share/doc/pve-maint/agent-logs.md ;;
@@ -69,6 +78,8 @@ case "${1-}" in
     case "${2-}" in
       features|enable|disable|setup|connections|pair|crescendo) exec /bin/cat /usr/share/doc/pve-maint/built-in.md ;;
       "") cat <<'HELP'
+Node provisioning
+  pvem help provision            Review Terraform and Ansible prerequisites and approvals
 Crescendo
   pvem features                  List feature status
   pvem enable crescendo          Enable Crescendo
@@ -116,7 +127,7 @@ Maintainer: local admin <root@localhost>
 Depends: python3 (>= 3.11), systemd (>= 252), openssl, openssh-client, openssh-server, pve-manager
 Conflicts: pvem-workspaces, pvem-vm-chat
 Recommends: make, git
-Suggests: tmux, sudo, ansible-core, avahi-daemon
+Suggests: tmux, sudo, ansible-core, python3-boto3, avahi-daemon
 Section: admin
 Priority: optional
 Description: coordinated maintenance and monitoring agent for Proxmox VE clusters

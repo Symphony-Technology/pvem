@@ -44,7 +44,7 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-AGENT_VERSION = "2.13.1"
+AGENT_VERSION = "2.14.0"
 DEFAULT_CONFIG = Path("/etc/pve-maint/agent.toml")
 AI_POLICY = Path("/etc/pve-maint/ai-managed.json")
 AI_STATE = Path("/var/lib/pve-maint/ai-setup.json")

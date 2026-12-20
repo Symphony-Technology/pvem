@@ -1039,6 +1039,7 @@ class Approver:
         self.auto_times: list[float] = []
         self.auto_total = 0
         self.handoff = None
+        self.draft_ticket = None
 
     def check_context(self):
         if self.handoff:
@@ -1281,6 +1282,11 @@ class Approver:
             if name not in ops.TOOLS:
                 raise ValueError("unknown operation")
             ops.validate(name, args)
+            if name in ("deployment_read", "deployment_propose"):
+                import pvem_drafts
+                decision, result = pvem_drafts.handle(self, name, args, entry)
+                res.update(decision=decision, rc=int(decision == "refused"), output=json.dumps(result))
+                return res
             entry["params"] = {k: v for k, v in args.items() if k not in ("note", "title", "why")}
             if name not in ops.READ:
                 entry["why"] = gate.scrub(args["why"])
@@ -1306,7 +1312,10 @@ class Approver:
             res.update(decision="answered" if name in ops.READ else "approved", rc=0,
                        output=json.dumps(result, ensure_ascii=False))
         except (ValueError, KeyError, TypeError, OSError, pm.Abort, sqlite3.Error) as exc:
-            res.update(decision="error", rc=1, note=gate.scrub(clean(exc, 1600)))
+            if name in ("deployment_read", "deployment_propose"):
+                res.update(decision="error", rc=1, note="Draft unavailable or stale. Check the private console, file and ticket.")
+            else:
+                res.update(decision="error", rc=1, note=gate.scrub(clean(exc, 1600)))
         finally:
             self.log({**entry, "decision":res["decision"], "rc":res.get("rc")})
         return res

@@ -24,7 +24,7 @@ class BuiltinRelease(unittest.TestCase):
     def test_release_matches_updater_and_signed_checks(self):
         with patch.object(pvem_update, "git", side_effect=self.show):
             version, notes = pvem_update.release(ROOT, "a" * 40)
-        self.assertEqual(version, "2.13.1")
+        self.assertEqual(version, "2.14.0")
         self.assertEqual({b.pm.VERSION, pvem_cli.VERSION}, {version})
         # The installed agent refuses to import from a non-root checkout.
         self.assertIn(f'AGENT_VERSION = "{version}"', (ROOT / "pve_maint_agent.py").read_text().splitlines())
@@ -41,6 +41,32 @@ class BuiltinRelease(unittest.TestCase):
         for name, digest in b.CHECKS.items():
             self.assertEqual(b.sha((ROOT / "agent.d.examples" / (name + ".example")).read_bytes()), digest)
 
+    def test_migration_preview_checks_version_without_installing(self):
+        revision = "a" * 40
+        node = b.pm.Node("edge", "192.0.2.1", 1, True, True)
+        cluster = b.pm.Cluster("fixture", "edge", {"edge":node})
+        info = dict(node="edge", python=[3, 11], version="2.13.1", standard=True, signed=True,
+                    enrolled=True, pin=b.sha(b"fixture"), manifest=b.sha(b.MANIFEST), extensions=b.CHECKS,
+                    local=True, bridge=True, stores=[], missing=[])
+        with (patch.object(sys, "argv", ["bootstrap.py", "--upgrade", revision, "--nodes", "edge"]),
+              patch.object(b.os, "geteuid", return_value=0), patch.object(b.os, "umask"),
+              patch.object(b, "checkout_revision", return_value=revision) as checkout,
+              patch.object(b, "KEY", Mock()), patch.object(b, "guard") as guard,
+              patch.object(b, "public_key", return_value=b"fixture"), patch.object(b, "upgrade_guard") as check,
+              patch.object(b.pm, "discover", return_value=cluster), patch.object(b.pm, "Runner"),
+              patch.object(b, "execute", return_value=json.dumps(info)), patch.object(b, "bundle") as bundle,
+              patch.object(b, "install") as install, patch.object(b, "record_setup") as record,
+              redirect_stdout(io.StringIO()) as output):
+            b.main()
+            self.assertIn("Preview complete", output.getvalue())
+            guard.assert_called_once_with(False)
+            check.assert_called_once_with(info, "edge", "2.14.0")
+            checkout.return_value = "b" * 40
+            with self.assertRaisesRegex(b.pm.Abort, "exact reviewed checkout"):
+                b.main()
+        for operation in (bundle, install, record):
+            operation.assert_not_called()
+
     def test_update_help_requires_explicit_authorization(self):
         target = pvem_cli.Target("update", "Review changes", "agent", "Makefile")
         text = pvem_cli.render_target(Mock(), Mock(targets={}), target)
@@ -50,8 +76,8 @@ class BuiltinRelease(unittest.TestCase):
     def test_review_hands_only_pending_nodes_to_patch_bootstrap(self):
         checkout = Path(self.enterContext(tempfile.TemporaryDirectory()))
         base, target = "a" * 40, "b" * 40
-        nodes = {"worker": ("2.13.0", base, []), "legacy": ("2.12.0", base, []),
-                 "current": ("2.13.1", target, [])}
+        nodes = {"worker": ("2.13.1", base, []), "legacy": ("2.12.0", base, []),
+                 "current": ("2.14.0", target, [])}
 
         def git(folder, command, *args):
             if command == "show":
@@ -68,8 +94,8 @@ class BuiltinRelease(unittest.TestCase):
               patch.object(output, "isatty", return_value=True), patch("builtins.input", return_value="update"),
               patch.object(subprocess, "run") as launch):
             pvem_update.update(checkout, preview=False)
-        self.assertIn("2.13.0 (aaaaaaaaaaaa) -> 2.13.1", output.getvalue())
-        self.assertEqual([c.args for c in inspect.call_args_list], [("2.13.1",), ("2.13.1",)])
+        self.assertIn("2.13.1 (aaaaaaaaaaaa) -> 2.14.0", output.getvalue())
+        self.assertEqual([c.args for c in inspect.call_args_list], [("2.14.0",), ("2.14.0",)])
         repo.assert_any_call(checkout, "merge-base", "--is-ancestor", base, target)
         repo.assert_any_call(checkout, "checkout", "--detach", target)
         launch.assert_called_once_with(
