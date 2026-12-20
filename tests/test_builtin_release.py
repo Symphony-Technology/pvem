@@ -31,6 +31,9 @@ class BuiltinRelease(unittest.TestCase):
             self.assertIn(detail, (ROOT / "README.md").read_text())
         # The installed agent refuses to import from a non-root checkout.
         self.assertIn(f'AGENT_VERSION = "{version}"', (ROOT / "pve_maint_agent.py").read_text().splitlines())
+        for name in ("cluster", "degraded"):
+            fixture = ROOT / "docs/crescendo/fixtures" / f"{name}.json"
+            self.assertEqual(json.loads(fixture.read_text())["nodes"][0]["agent_version"], version, name)
         for command in ("enable", "disable", "status", "--follow"):
             self.assertIn(f"pvem crescendo logs {command}", notes)
         for command in ("pvem help crescendo core", "`pvem pair`", "Core IP or domain"):
