@@ -10,6 +10,8 @@
   before installing host packages. AI review requires a human at the console.
 - Dry runs use existing package lists and launch no checks. After pre-upgrade
   checks, a changed package plan requires a fresh review.
+- Direct reboots stop before the final check if a guest restore command
+  fails. Local resume retries only outstanding restore commands.
 
 ## PVEM 2.15.0
 

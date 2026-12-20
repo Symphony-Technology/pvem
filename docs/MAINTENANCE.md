@@ -34,6 +34,8 @@ These stages apply to `upgrade`, `upgrade-guests`, `reboot`, `reboot-node`, `win
 
 The coordinator validates prerequisites before starting the applicable operation. Each check runs in file order within its phase. Any failure, timeout or declined review stops progression. Earlier changes stay in place. Inspect the node and the operator log in `/var/log/pve-maint` or the agent journal before retrying. Check names and results are logged. Keep IDs public-safe. Hook output is discarded.
 
+For direct reboots, a failed command to leave HA maintenance, start a guest or migrate a guest back stops the operation before the final check. Inspect the actual guest locations and health, especially after a timeout. Local resume retains failed commands for retry and skips completed ones. A remote failure needs investigation on the coordinator. `pvem resume` only handles the local node.
+
 For local reboots, `pve-maint-resume.service` runs the final check after restoring guests. If the policy changed or the gate failed, restore the reviewed file and run `pvem resume` to preview, then `pvem resume APPLY=1` to retry. The coordinator retains local resume state until the check passes. A remote reboot runs its final check on the coordinator. Investigate any failure before opening a new window. Agents check their own policy before signing off. Keep checks repeatable and leave time for them in rollout watchdog budgets.
 
 ## Types

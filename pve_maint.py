@@ -1333,22 +1333,38 @@ def evacuate(cfg: dict, runner: Runner, node: Node, ha: set[str]) -> dict:
     return st
 
 
-def restore(cfg: dict, runner: Runner, node: Node, st: dict) -> None:
+def restore(cfg: dict, runner: Runner, node: Node, st: dict, checkpoint: Path | None = None) -> None:
+    # Direct reboots persist outstanding work. Agents have their own verification loop.
+    failed = []
+    retry = dict(st, ha_maintenance=False, running=[], migrated=[])
     if st.get("ha_maintenance"):
-        runner.act_local(["ha-manager", "crm-command", "node-maintenance", "disable", node.name],
-                         f"HA maintenance mode off on {node.name}")
+        r = runner.act_local(["ha-manager", "crm-command", "node-maintenance", "disable", node.name],
+                             f"HA maintenance mode off on {node.name}")
+        if r.returncode:
+            failed.append(f"exit HA maintenance (exit {r.returncode})")
+            retry["ha_maintenance"] = True
     if cfg["guest_action"] != "leave":
         status = {g["vmid"]: g["status"] for g in guests_on(node.name)}
         for g in st.get("running", []):
             if status.get(g["vmid"]) == "stopped":
                 tool = "pct" if g["type"] == "lxc" else "qm"
-                runner.act(node, f"{tool} start {g['vmid']}", 300, f"start {g['type']} {g['vmid']} ({g['name']})")
+                r = runner.act(node, f"{tool} start {g['vmid']}", 300, f"start {g['type']} {g['vmid']} ({g['name']})")
+                if r.returncode:
+                    failed.append(f"start {g['vmid']} (exit {r.returncode})")
+                    retry["running"].append(g)
     if cfg["migrate_back"]:
         for g in st.get("migrated", []):
             src = runner.cluster.nodes[g["to"]]
             tool = "pct" if g["type"] == "lxc" else "qm"
             mode = "--restart --timeout 120" if tool == "pct" else "--online"
-            runner.act(src, f"{tool} migrate {g['vmid']} {node.name} {mode}", 3600, f"migrate {g['vmid']} back to {node.name}")
+            r = runner.act(src, f"{tool} migrate {g['vmid']} {node.name} {mode}", 3600,
+                           f"migrate {g['vmid']} back to {node.name}")
+            if r.returncode:
+                failed.append(f"migrate back {g['vmid']} (exit {r.returncode})")
+                retry["migrated"].append(g)
+    if failed and checkpoint is not None:
+        write_json_atomic(checkpoint, retry, ROLLOUT_MAX_BYTES)
+        raise Abort(f"{node.name}: restore failed: {', '.join(failed)}")
 
 
 def node_healthy(runner: Runner, node: Node, expect_kernel: str | None) -> bool:
@@ -1426,7 +1442,7 @@ def reboot_node(cfg: dict, runner: Runner, cluster: Cluster, node: Node, ha: set
     if not wait_for(lambda: node_healthy(runner, node, st["expect_kernel"]), cfg["boot_timeout"], 15, f"{node.name} to come back healthy"):
         return False
     out.ok(f"{node.name} back online, cluster quorate")
-    restore(cfg, runner, node, st)
+    restore(cfg, runner, node, st, sp)
     maintenance(cfg, "after_reboot", node=node)
     sp.unlink(missing_ok=True)
     return True
@@ -1472,7 +1488,7 @@ def cmd_resume(cfg: dict, cluster: Cluster, runner: Runner) -> int:
             return 1
         # Restore guests even when a changed or missing hook must block sign-off.
         if not st.get("restored"):
-            restore(cfg, runner, node, st)
+            restore(cfg, runner, node, st, sp)
             write_json_atomic(sp, dict(st, restored=True), ROLLOUT_MAX_BYTES)
         maintenance(cfg, "after_reboot", node=node, expected=st.get("maintenance_digest"))
         sp.unlink()

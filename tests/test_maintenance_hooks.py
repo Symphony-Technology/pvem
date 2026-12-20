@@ -252,6 +252,55 @@ class Maintenance(unittest.TestCase):
             self.assertTrue(pm.reboot_node(self.cfg, self.runner, self.cluster, self.node, set()))
         self.assertEqual(events, ["restored", "check"])
 
+    def test_remote_restore_failure_stops_before_post_check(self):
+        self.plan(KUBE.replace(b"before_upgrade", b"after_reboot"))
+        guest = {"vmid": 100, "type": "qemu", "name": "vm-100"}
+        snapshots = [[dict(guest, status=status)] for status in ("running", "running", "stopped")]
+        self.runner.act.side_effect = [result(), result(), result(rc=1)]
+        with patch.object(pm, "wait_for", return_value=True), patch.object(pm, "guests_on", side_effect=snapshots):
+            with self.assertRaisesRegex(pm.Abort, "start 100"):
+                pm.reboot_node(self.cfg, self.runner, self.cluster, self.node, set())
+        self.commands.assert_not_called()
+        state = pm.state_path(self.cfg, self.node.name)
+        self.assertEqual(json.loads(state.read_text())["running"], [guest])
+
+    def test_failed_local_restore_retries_only_failed_commands_before_signoff(self):
+        self.plan(KUBE.replace(b"before_upgrade", b"after_reboot"))
+        self.node.local = True
+        state = pm.state_path(self.cfg, self.node.name)
+        guests = [{"vmid": n, "type": "qemu", "name": f"vm-{n}", "status": "stopped"} for n in (100, 101)]
+        state.write_text(json.dumps(dict(running=guests, ha_maintenance=True, maintenance_digest="reviewed")))
+        self.runner.act_local.return_value = result()
+        self.runner.act.side_effect = [result(), result(rc=124), result()]
+        with patch.object(pm, "wait_for", return_value=True), patch.object(pm, "guests_on", return_value=guests):
+            with self.assertRaisesRegex(pm.Abort, "101"):
+                pm.cmd_resume(self.cfg, self.cluster, self.runner)
+            self.assertFalse(json.loads(state.read_text()).get("restored"))
+            self.commands.assert_not_called()
+            self.assertEqual(pm.cmd_resume(self.cfg, self.cluster, self.runner), 0)
+        self.runner.act_local.assert_called_once()
+        self.assertEqual([c.args[1] for c in self.runner.act.call_args_list],
+                         ["qm start 100", "qm start 101", "qm start 101"])
+        self.commands.assert_called_once()
+        self.assertFalse(state.exists())
+
+    def test_failed_ha_exit_and_return_migration_block_resume(self):
+        self.node.local = True
+        state = pm.state_path(self.cfg, self.node.name)
+        moves = [{"vmid": n, "type": "lxc", "to": "lab-02"} for n in (102, 103)]
+        state.write_text(json.dumps(dict(migrated=moves, ha_maintenance=True)))
+        self.runner.cluster.nodes = {"lab-02": Mock()}
+        self.runner.act_local.side_effect = [result(rc=1), result()]
+        self.runner.act.side_effect = [result(rc=1), result(), result()]
+        with patch.object(pm, "wait_for", return_value=True), patch.object(pm, "guests_on", return_value=[]):
+            with self.assertRaisesRegex(pm.Abort, "HA.*102"):
+                pm.cmd_resume(self.cfg, self.cluster, self.runner)
+            self.assertFalse(json.loads(state.read_text()).get("restored"))
+            self.assertEqual(pm.cmd_resume(self.cfg, self.cluster, self.runner), 0)
+        self.assertEqual(self.runner.act_local.call_count, 2)
+        self.assertEqual([c.args[1].split()[2] for c in self.runner.act.call_args_list], ["102", "103", "102"])
+        self.assertFalse(state.exists())
+
     def test_local_resume_retries_after_failed_gate_without_repeating_restore(self):
         self.plan(KUBE.replace(b"before_upgrade", b"after_reboot"))
         self.node.local = True
