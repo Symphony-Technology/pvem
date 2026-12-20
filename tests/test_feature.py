@@ -124,6 +124,48 @@ class Feature(unittest.TestCase):
         self.console.return_value = False
         self.assertEqual(self.cli("check", rc=1), ("", ""))
 
+    def test_core_enrollment_requires_console_and_opt_in_but_no_mac_services(self):
+        with patch("crescendo.core_pair.run") as run:
+            self.assertIn("Guided Core", self.cli("pair", "--help")[0])
+            self.cli("pair", "core", rc=1)
+            self.cli("pair", "core", "sync", rc=1)
+            self.prompt.side_effect = ["", "1", ""]
+            self.cli("pair", rc=1)
+            self.cli("pair", rc=1)
+            self.assertFalse(self.marker.exists())
+            run.assert_not_called()
+            self.prompt.side_effect = ["4", "3"]
+            for action in ("revoke", "status"):
+                self.cli("pair")
+                run.assert_called_once_with(action, self.base / "core", self.base / "core-pairing",
+                                            f._prompt, f._confirm, online=False)
+                run.reset_mock()
+            self.prompt.side_effect = ["1", "ENABLE"]
+            out, _ = self.cli("pair")
+            self.assertNotIn("Run pvem setup crescendo", out)
+            self.assertTrue(f.enabled())
+            run.assert_called_once_with("enrollment", self.base / "core", self.base / "core-pairing",
+                                        f._prompt, f._confirm, online=True)
+            run.reset_mock()
+            with patch.dict(os.environ, {"SSH_CONNECTION": "remote"}):
+                self.cli("pair", rc=1)
+            self.console.return_value = False
+            self.cli("pair", rc=1)
+            run.assert_not_called()
+        self.serve.assert_not_called()
+        self.setup.assert_not_called()
+        self.assertEqual(self.actions, [])
+
+    def mac_pair(self, rc=0):
+        with patch.object(f, "_prompt", side_effect=["2", ""]):
+            return self.cli("pair", rc=rc)
+
+    def test_guided_mac_setup_and_mesh(self):
+        self.prompt.side_effect = ["2", "ENABLE", "SETUP", "100.64.31.5"]
+        self.setup.side_effect = lambda: self.configured(mesh=True)
+        self.cli("pair")
+        self.serve.assert_called_once_with("100.64.31.2", 9443, *f.PAIRS, peer="100.64.31.5")
+
     def test_exact_dispatch_no_unreviewed_arguments_or_echo(self):
         for args in ((), ("check", "secret"), ("enable", "ssh"), ("disable", "crescendo", "secret"),
                      ("pair", "--peer", "secret"), ("pair", "--lab"), ("pair", "--netbird", "--peer"),
@@ -174,7 +216,7 @@ class Feature(unittest.TestCase):
         self.assertEqual(self.marker.read_bytes(), b"1\n")
         self.assertEqual(stat.S_IMODE(self.marker.stat().st_mode), 0o644)
         self.assertEqual(self.cli("check"), ("", ""))
-        self.cli("pair", rc=1)
+        self.mac_pair(rc=1)
         self.setup.side_effect = self.configured
         self.cli("setup", "crescendo")
         self.assertEqual(self.actions, [("enable", f.SOCKETS), ("enable", (f.SSH,))])
@@ -221,7 +263,7 @@ class Feature(unittest.TestCase):
             self.assertIn("pvem-reader.socket off", out)
             self.timer_state = "running"
             self.assertIn("pvem-local-export.timer running", self.cli("crescendo", "status")[0])
-            self.cli("pair")
+            self.mac_pair()
             self.serve.assert_called_once_with("10.10.1.3", 9443, *f.PAIRS, peer=None)
             self.assertFalse(self.actions)
             api.assert_not_called()
@@ -243,7 +285,7 @@ class Feature(unittest.TestCase):
             return 0
 
         self.serve.side_effect = exchange
-        self.cli("pair")
+        self.mac_pair()
         self.assertIn("Workspace Mac Environment dev Stack stack", self.cli("connections")[0])
 
     def test_local_pair_rejects_stale_snapshot_missing_timer_or_wrong_reader(self):
@@ -277,9 +319,9 @@ class Feature(unittest.TestCase):
         with patch.object(local_snapshot, "_snapshot", return_value=sample), \
                 patch.object(local_snapshot.time, "time", return_value=1800000001):
             self.cli("enable", "crescendo")
-            self.cli("pair")
+            self.mac_pair()
             sample["revision"] = "a"*64
-            self.cli("pair", rc=1)
+            self.mac_pair(rc=1)
         self.serve.assert_called_once()
 
     def test_local_publish_or_timer_failure_never_falls_back(self):
@@ -399,7 +441,7 @@ class Feature(unittest.TestCase):
             assignment(True, f.ctx.digest(row))
 
         self.serve.side_effect = exchange
-        err = self.cli("pair", rc=1)[1]
+        err = self.mac_pair(rc=1)[1]
         self.assertIn(f._SNAPSHOT_FAILED, err)
         self.assertIn("Check pvem connections", err)
         self.assertNotIn("sensitive", err)
@@ -452,7 +494,7 @@ class Feature(unittest.TestCase):
         self.assertNotIn(("start", (f.EXPORTER,)), self.actions)
         self.active.remove(f.SOCKETS[0])
         self.active.add(f.LOCAL_SOCKETS[0])
-        self.cli("pair", rc=1)
+        self.mac_pair(rc=1)
         self.serve.assert_not_called()
         self.snapshot.read.assert_not_called()
 
@@ -490,20 +532,20 @@ class Feature(unittest.TestCase):
             self.assertIn("busy", self.cli("disable", "crescendo", rc=1)[1])
             return 0
         self.serve.side_effect = attempt
-        self.cli("pair")
+        self.mac_pair()
         self.serve.assert_called_once_with("10.10.1.3", 9443, "inventory", "mac-read",
                                            "sessions", "mac-session", peer=None)
         self.legacy.assert_not_called()
         self.assertTrue(f.enabled())
         self.cli("pair", "--netbird", rc=1)
         with patch.dict(os.environ, {"SSH_CONNECTION": "synthetic"}):
-            self.cli("pair", rc=1)
+            self.mac_pair(rc=1)
         self.serve.assert_called_once()
 
     def test_netbird_explicit_or_prompted_peer_only(self):
         self.configured(mesh=True)
         self.cli("enable", "crescendo")
-        self.cli("pair", rc=1)
+        self.mac_pair(rc=1)
         for peer in ("0.0.0.0", "100.64.31.2", "127.0.0.1", "1.1.1.1", "hostname"):
             self.cli("pair", "--netbird", "--peer", peer, rc=1)
         self.serve.assert_not_called()
@@ -782,9 +824,9 @@ class Feature(unittest.TestCase):
         self.configured()
         self.cli("enable", "crescendo")
         self.active.discard(f.SSH)
-        self.cli("pair", rc=1)
+        self.mac_pair(rc=1)
         self.active.add(f.SSH)
         self.ready.side_effect = site_setup.SetupError("Review the saved setup.")
-        self.assertIn("Review the saved setup.", self.cli("pair", rc=1)[1])
+        self.assertIn("Review the saved setup.", self.mac_pair(rc=1)[1])
         self.serve.assert_not_called()
         self.assertIn("verification failed", str(self.events.call_args_list))

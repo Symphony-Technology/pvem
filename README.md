@@ -118,7 +118,7 @@ statistics independently of the summary.
 
 ## Provision a guest with Terraform and Ansible
 
-PVEM 2.14.0 includes an opt-in, local console workflow for **one new VM per
+PVEM includes an opt-in, local console workflow for **one new VM per
 signed release**. Read [the complete setup and recovery guide](docs/PROVISION.md)
 or run `pvem help provision`. The update supplies the controller, pinned
 module and playbook. A site administrator must provision the tools, provider
@@ -155,7 +155,19 @@ The update delivers the files across the cluster. Opt in only on the chosen
 worker. If a standalone preview is installed, stop for migration review before
 updating. Its packages conflict with the bundled files.
 
-**PVEM 2.14.0.** On a verified Proxmox member,
+**PVEM 2.15.0.** Run `pvem pair` at the private worker console. Choose
+**1** to pair with a Crescendo Core or resume a request, **2** for direct
+Mac pairing, **3** for Core status or **4** to revoke the Core pairing.
+
+For outbound pairing, follow the [Core setup guide](docs/crescendo/core-pairing.md)
+or run `pvem help crescendo core`. Prepare the relay and worker certificates
+first. Enter the Core IP or domain and port. On first use, PVEM can save
+the Core ID, worker ID and independently verified relay certificate pin.
+Keep the console open while both operators review the request and complete
+the exchange within ten minutes. Pairing alone grants no resource access.
+The outbound exchange opens no listener on the worker.
+
+**Direct Mac pairing.** On a verified Proxmox member,
 new setup uses local inventory snapshots. **No PVE API token is needed.**
 Capacity depends on complete local storage data.
 
@@ -179,8 +191,8 @@ such as `main`. Run `pvem help crescendo` for the
 [setup prerequisites](docs/crescendo/built-in.md). Crescendo changes
 use the site's existing sudo policy for non-root callers. If sudo is
 unavailable or denied, have an administrator run the commands as root.
-Read commands run as
-the caller. Use `sudo /usr/sbin/pvem connections` for full grant checks
+`pvem connections` runs as the caller. Use
+`sudo /usr/sbin/pvem connections` for full grant checks
 when authorized.
 
 ```sh
@@ -206,7 +218,8 @@ configured worker can restore access. Host SSH settings stay unchanged.
 A fresh worker shows **Awaiting Mac scope** in the full connection check.
 In Workspaces Direct on the Mac, open **Connections → Proxmox → Pair agent**
 and choose or create the workspace, environment and stack. Run `pvem pair`
-for LAN or `pvem pair --netbird` for NetBird. The temporary listener uses
+and choose **2** for the configured LAN or NetBird route. The shortcut
+`pvem pair --netbird` remains available. The temporary listener uses
 TCP 9443. Enter the `CW2-` code on a compatible Mac. Compare all three
 identifiers, both grants and the full fingerprint on both screens before
 typing `APPROVE` at the worker. Verify inventory and session listing on

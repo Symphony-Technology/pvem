@@ -30,7 +30,7 @@ import time
 import tomllib
 from pathlib import Path
 
-VERSION = "2.14.0"
+VERSION = "2.15.0"
 HERE = Path(__file__).resolve().parent
 INSTALLED_MK = Path("/usr/share/pve-maint/Makefile")
 

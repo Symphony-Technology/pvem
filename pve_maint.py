@@ -65,7 +65,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSION = "2.14.0"
+VERSION = "2.15.0"
 
 DEFAULTS: dict = {
     "nodes": [],                 # empty = every cluster node
