@@ -77,7 +77,15 @@ channel. Never accept a pin solely from the server being contacted.
    match. PVEM sends the confirmation and waits for the Core operator to
    import it and send the receipt. Check for **paired** at both ends.
 
-The Core operator uses the standard WorkerManualExchange v1 workflow.
+On a Mac with the pairing inbox, the Core operator opens **Administration
+→ Workers → Local Core**, saves the advertised address and connects under
+**Pairing inbox**. Use the Core operator's own client identity, site CA
+and independently verified server fingerprint. Keep the pane open. Check
+the request details and choose **IDs match · Approve and send**. The Mac
+sends the receipt after the worker confirms. Check both consoles before
+disconnecting. A separate Linux Core has its own installation identity.
+
+For a manual exchange, the Core operator uses WorkerManualExchange v1.
 Fetch each message with the Core identity, import the original bytes,
 verify the result and acknowledge delivery. Export and send the next
 message for the same request. The relay cannot give human approval.
