@@ -12,7 +12,8 @@ Coordinated maintenance for a Proxmox VE cluster: updates,
 rolling quorum-safe reboots, log review and a security-posture audit.
 It automates the manual process in [RUNBOOK.md](RUNBOOK.md).
 
-- Single file, Python standard library only (PVE 9 ships Python 3.13).
+- Python standard library only (PVE 9 ships Python 3.13). Use the combined
+  package or a complete checkout so the maintenance modules are available.
 - Run it **as root on any cluster node**, or on a **standalone node** (a
   Proxmox host that isn't in a cluster). Nodes are discovered from
   `/etc/pve/.members`, so renames (e.g. `pve2` -> `pve-dev1`) and new nodes
@@ -23,6 +24,23 @@ It automates the manual process in [RUNBOOK.md](RUNBOOK.md).
   host-key checking.
 - Every run writes a log named `<command>-<timestamp>-<user>.log` to `log_dir`
   (default `/var/log/pve-maint`). Reports are written as markdown and JSON.
+
+## Optional upgrade and reboot checks
+
+Start from [maintenance.example.yml](maintenance.example.yml). Install only
+the checks you want in `/etc/pve-maint/maintenance.yml` (root, mode `0600`).
+Run `pvem maintenance-check` to validate without running a hook. Checks can
+run before and after a host upgrade or reboot. A failed check stops progress
+to the next step. It cannot undo changes already made.
+
+- [Kubernetes readiness and custom scripts](docs/MAINTENANCE.md) run on the
+  coordinator for direct commands, or locally on each configured rollout agent.
+- [VM Chat review](docs/MAINTENANCE-REVIEW.md) sends a bounded package summary
+  only with console consent. The operator decides whether to proceed.
+  Unattended upgrades cannot satisfy this check.
+
+See `pvem help maintenance` for the accepted YAML fields, timeouts, script
+digests and recovery. The package installs an example and leaves hooks off.
 
 ## Install from a fresh clone
 
@@ -155,7 +173,7 @@ The update delivers the files across the cluster. Opt in only on the chosen
 worker. If a standalone preview is installed, stop for migration review before
 updating. Its packages conflict with the bundled files.
 
-**PVEM 2.15.0.** Run `pvem pair` at the private worker console. Choose
+**PVEM 2.16.0.** Run `pvem pair` at the private worker console. Choose
 **1** to pair with a Crescendo Core or resume a request, **2** for direct
 Mac pairing, **3** for Core status or **4** to revoke the Core pairing.
 

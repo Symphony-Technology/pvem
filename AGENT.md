@@ -96,6 +96,22 @@ rollouts are kept in `/etc/pve/priv/pve-maint/archive/`.
   qualifies. An unset login UID is refused. Example policy `{"root":["*"],"alex":["pve-dev1"]}`.
   OPERATOR and SUDO_USER only affect display labels. Root can change policy and the ledger.
 
+## Optional maintenance gates
+
+An administrator can install a separate root-owned
+[`maintenance.yml` policy](docs/MAINTENANCE.md) on each rollout agent.
+Validate it locally with `pvem maintenance-check`. It supplements the
+signed `agent.d` checks. The extension manifest does not cover this local
+policy. Script digests are pinned in the policy itself. Never copy the
+scripts, kubeconfigs or policy into the rollout ledger.
+
+Kubernetes readiness uses outbound API access from a transient unprivileged
+service with a dedicated read-only credential. Custom scripts run in a
+network-isolated service. A failed gate halts the rollout. Retrying a failed
+post-reboot gate repeats verification against the original policy before
+sign-off. A required VM Chat review blocks unattended upgrades on that agent.
+Use a private console for interactive reviews.
+
 ## Extensions
 
 Extension files go in `/etc/pve-maint/agent.d/*.toml` on each node. The

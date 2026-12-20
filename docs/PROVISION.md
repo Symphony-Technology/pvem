@@ -1,4 +1,4 @@
-# PVEM 2.15.0 operator guide for Terraform and Ansible
+# PVEM 2.16.0 operator guide for Terraform and Ansible
 
 Use a named Linux login at the destination node's private console with
 existing sudo rights and a working audit login UID. Direct root login,

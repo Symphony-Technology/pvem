@@ -75,7 +75,7 @@ exec /usr/bin/install "$@"
     def test_single_package(self):
         control = (self.control / "control").read_text()
         self.assertIn("Package: pve-maint\n", control)
-        self.assertIn("Version: 2.15.0\n", control)
+        self.assertIn("Version: 2.16.0\n", control)
         self.assertIn("Conflicts: pvem-workspaces, pvem-vm-chat\n", control)
         self.assertNotIn("Replaces:", control)
         self.assertIn("openssh-server", control)
@@ -128,6 +128,26 @@ for suffix in ((), ("start",), ("status",), ("sync",), ("revoke",)):
             self.assertNotIn("pvem pair", text)
             self.assertNotIn("core_pair", text)
 
+    def test_maintenance_payload(self):
+        self.assertFalse((self.root / "etc/pve-maint/maintenance.yml").exists())
+        library = self.lib / "pve-maint"
+        example = self.root / "usr/share/pve-maint/maintenance.example.yml"
+        self.assertEqual(example.read_bytes(), (ROOT / "maintenance.example.yml").read_bytes())
+        program = """
+import sys
+from pathlib import Path
+def offline(event, args):
+    if event.startswith(("socket.", "subprocess.")):
+        raise AssertionError(event)
+sys.addaudithook(offline)
+sys.path.insert(0, sys.argv[1])
+import pvem_maintenance as gates, pvem_maintenance_review as review
+assert callable(review.review) and callable(review.preflight)
+assert len(gates.parse(Path(sys.argv[2]).read_bytes())) == 5
+"""
+        subprocess.run([sys.executable, "-I", "-B", "-c", program, str(library), str(example)],
+                       env=self.env, cwd=self.base, stdin=subprocess.DEVNULL, check=True, timeout=10)
+
     def test_console_provisioning_payload(self):
         for dest, src in (
             ("lib/pve-maint/pvem_artifacts.py", "pvem_artifacts.py"),
@@ -172,6 +192,11 @@ for suffix in ((), ("start",), ("status",), ("sync",), ("revoke",)):
                          ["-I", "-B", "/usr/lib/pve-maint/pvem_provision.py", "plan"])
         self.assertEqual(run(wrapper, "help", "provision", "stage"), (ROOT / "docs/ARTIFACTS.md").read_text().splitlines())
         self.assertEqual(run(wrapper, "help", "provision"), (ROOT / "docs/PROVISION.md").read_text().splitlines())
+        self.assertEqual(run(wrapper, "help", "maintenance"), (ROOT / "docs/MAINTENANCE.md").read_text().splitlines())
+        self.assertEqual(run(wrapper, "help", "maintenance", "review"),
+                         (ROOT / "docs/MAINTENANCE-REVIEW.md").read_text().splitlines())
+        self.assertEqual(run(wrapper, "maintenance-check"),
+                         ["-I", "-B", "/usr/lib/pve-maint/pve_maint.py", "maintenance-check"])
         self.assertEqual(run(wrapper, "update")[-1], "update")
         self.assertEqual(run(wrapper, "dashboard")[-1], "dashboard")
         help_text = "\n".join(run(wrapper, "help"))

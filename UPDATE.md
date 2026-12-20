@@ -1,4 +1,14 @@
-# PVEM 2.15.0
+# PVEM 2.16.0
+
+## Optional maintenance checks
+
+Before upgrading, review any existing /etc/pve-maint/maintenance.yml on the
+coordinator and rollout agents. A missing policy keeps hooks disabled. An
+invalid policy blocks host maintenance. No policy is installed by this update.
+See `pvem help maintenance` and run `pvem maintenance-check` before the next
+window. Review script digests and Kubernetes credentials. VM Chat reviews
+require a qualified template and a private console for two human decisions.
+Keep policy files unchanged through reboot and resume.
 
 ## Optional outbound Core pairing
 

@@ -1,0 +1,35 @@
+# Copy only the checks you need to /etc/pve-maint/maintenance.yml (root, 0600).
+# Replace both example hashes and the VM template. See pvem help maintenance.
+version: 1
+hooks:
+  - id: cluster-before
+    phase: before_upgrade
+    type: kubernetes_ready
+    kubeconfig: lab.conf
+    timeout: 60
+
+  - id: package-review
+    phase: before_upgrade
+    type: vm_chat_review
+    provider: codex
+    template: 191
+    guest_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    timeout: 300
+
+  - id: host-check
+    phase: after_upgrade
+    type: script
+    script: check-host
+    sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    timeout: 30
+
+  - id: cluster-before-reboot
+    phase: before_reboot
+    type: kubernetes_ready
+    kubeconfig: lab.conf
+
+  - id: cluster-recovered
+    phase: after_reboot
+    type: kubernetes_ready
+    kubeconfig: lab.conf
+    timeout: 180
