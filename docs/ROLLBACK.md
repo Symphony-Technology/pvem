@@ -111,7 +111,7 @@ nodes onto the new history once:
    each node. List the other nodes first and the signing host last, as
    `pvem update` does:
    ```bash
-   python3 -I -B bootstrap.py --nodes <node-a>,<node-b>,<signing-host>
+   python3 -I -B bootstrap.py --upgrade "$(git rev-parse HEAD)" --nodes <node-a>,<node-b>,<signing-host>
    python3 -I -B bootstrap.py --apply --upgrade "$(git rev-parse HEAD)" \
        --nodes <node-a>,<node-b>,<signing-host>
    ```

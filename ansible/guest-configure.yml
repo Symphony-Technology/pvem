@@ -1,0 +1,49 @@
+---
+- name: Configure the approved guest account
+  hosts: crescendo_guest
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_ssh_args: "-o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o ControlMaster=no -o ControlPath=none"
+    identity_path: /etc/machine-id
+    destination: "/home/{{ ansible_user }}/.pvem.env"
+    contents: |
+      {% for item in managed_environment | dictsort %}
+      {{ item.0 }}={{ item.1 }}
+      {% endfor %}
+  tasks:
+    - name: Require one unprivileged guest
+      ansible.builtin.assert:
+        that:
+          - groups.all == ['target'] and inventory_hostname == 'target'
+          - ansible_connection == 'ssh'
+          - ansible_user is match('^[a-z_][a-z0-9_-]{0,31}$') and ansible_user != 'root'
+          - not (ansible_become | default(false) | bool)
+          - managed_environment is mapping and managed_environment | length > 0
+          - identity_path == '/etc/machine-id'
+        quiet: true
+    - name: Verify the pinned machine and Linux readiness
+      ansible.builtin.import_tasks: readiness-tasks.yml
+    - name: Install workload environment
+      ansible.builtin.copy:
+        dest: "{{ destination }}"
+        content: "{{ contents }}"
+        mode: "0600"
+        follow: false
+      no_log: true
+    - name: Read back the managed file
+      ansible.builtin.stat:
+        path: "{{ destination }}"
+        follow: false
+        checksum_algorithm: sha256
+      register: installed
+      no_log: true
+    - name: Verify managed environment
+      ansible.builtin.assert:
+        that:
+          - installed.stat.isreg and not installed.stat.islnk
+          - installed.stat.mode == '0600'
+          - installed.stat.checksum == (contents | hash('sha256'))
+        quiet: true
+      no_log: true

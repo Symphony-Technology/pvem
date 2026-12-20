@@ -101,8 +101,11 @@ original signing identity and existing vaults, checks the package, validates
 the extensions, and runs AI setup one host at a time, coordinator last.
 A failure stops further updates. Fix the reported issue and retry the command.
 Successful nodes record their commit in `/var/lib/pve-maint/setup-revision`
-and are skipped on retry. The first update uses the 2.9.0 release as its
-comparison baseline. Divergent Git history and downgrades require manual review.
+and are skipped on retry. A recorded revision must be an ancestor of the
+reviewed commit. For a missing revision, review the installation manually
+before setting an explicit `PVEM_UPDATE_BASELINE`. For a pre-squash record,
+follow [the one-time history migration](docs/ROLLBACK.md#4-updates-after-the-history-was-replaced).
+A baseline cannot override a recorded revision. Downgrades are refused.
 
 ### Writing the operator summary
 
@@ -113,13 +116,46 @@ Update it alongside each change to main. A missing or mismatched summary
 blocks installation. The updater also generates the commit list and file
 statistics independently of the summary.
 
+## Provision a guest with Terraform and Ansible
+
+PVEM 2.14.0 includes an opt-in, local console workflow for **one new VM per
+signed release**. Read [the complete setup and recovery guide](docs/PROVISION.md)
+or run `pvem help provision`. The update supplies the controller, pinned
+module and playbook. A site administrator must provision the tools, provider
+mirror, isolated S3 state, signer, limited credentials and stopped template.
+No provisioning job runs at install or update time.
+
+For optional [private MinIO or S3 staging](docs/ARTIFACTS.md), run
+`pvem help provision stage`. A separate read-only identity fetches a
+signed, version-pinned image and model after approval. Template import,
+boot and service activation remain manual.
+
+Optionally use [AI draft review](docs/PROVISION.md#optional-ai-assisted-draft-review)
+in `pvem ai`. MCP `deployment_read` and `deployment_propose` operate only
+on two nonsecret drafts. Every write requires review of the exact path and
+diff and a fresh confirmation code at the local console. Signing, applying
+and configuring each remain separate operator actions.
+
+1. On the destination node, use a named local login with authorized sudo.
+   Run `sudo /usr/sbin/pvem provision plan` to preview a full clone.
+2. `sudo /usr/sbin/pvem provision apply` builds a fresh plan. Review the
+   placement, resources and digest before confirming. The guest stays stopped.
+3. Review boot separately. After boot, independently verify the guest,
+   sign the guest settings and run `sudo /usr/sbin/pvem provision configure`.
+   Ansible verifies identity and writes a non-root workload environment file.
+   Check `sudo /usr/sbin/pvem provision status` before any retry.
+
+The paired Mac remains limited to existing previews and readiness checks.
+Provisioning needs no Mac pairing, listener, remote approvals or agent extension.
+See the [changelog](CHANGELOG.md) and [operator summary](UPDATE.md).
+
 ## Connect Crescendo Workspaces
 
 The update delivers the files across the cluster. Opt in only on the chosen
 worker. If a standalone preview is installed, stop for migration review before
 updating. Its packages conflict with the bundled files.
 
-**PVEM 2.13.1.** On a verified Proxmox member,
+**PVEM 2.14.0.** On a verified Proxmox member,
 new setup uses local inventory snapshots. **No PVE API token is needed.**
 Capacity depends on complete local storage data.
 

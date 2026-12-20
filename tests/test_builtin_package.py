@@ -74,7 +74,7 @@ exec /usr/bin/install "$@"
     def test_single_package(self):
         control = (self.control / "control").read_text()
         self.assertIn("Package: pve-maint\n", control)
-        self.assertIn("Version: 2.13.1\n", control)
+        self.assertIn("Version: 2.14.0\n", control)
         self.assertIn("Conflicts: pvem-workspaces, pvem-vm-chat\n", control)
         self.assertNotIn("Replaces:", control)
         self.assertIn("openssh-server", control)
@@ -96,6 +96,26 @@ exec /usr/bin/install "$@"
         self.assertEqual(list((self.root / "etc/pvem-crescendo").rglob("*.*")), [])
         self.assertFalse((self.root / "etc/pvem-crescendo/enabled").exists())
 
+    def test_console_provisioning_payload(self):
+        for dest, src in (
+            ("lib/pve-maint/pvem_artifacts.py", "pvem_artifacts.py"),
+            ("lib/pve-maint/pvem_drafts.py", "pvem_drafts.py"),
+            ("lib/pve-maint/pvem_provision.py", "pvem_provision.py"),
+            ("lib/pvem-workspaces/crescendo/provision_job.py", "crescendo/provision_job.py"),
+            ("lib/pvem-workspaces/ansible/guest-configure.yml", "ansible/guest-configure.yml"),
+            ("share/doc/pve-maint/ARTIFACTS.md", "docs/ARTIFACTS.md"),
+            ("share/doc/pve-maint/PROVISION.md", "docs/PROVISION.md"),
+            ("share/doc/pve-maint/CHANGELOG.md", "CHANGELOG.md"),
+            ("share/doc/pve-maint/UPDATE.md", "UPDATE.md"),
+        ):
+            self.assertEqual((self.root / "usr" / dest).read_bytes(), (ROOT / src).read_bytes())
+        module = self.root / "usr/share/pve-maint/terraform/proxmox-vms"
+        self.assertEqual({f.name for f in module.iterdir()}, {"main.tf", ".terraform.lock.hcl", "terraform.tfvars.example"})
+        for f in module.iterdir():
+            self.assertEqual(f.read_bytes(), (ROOT / "terraform/proxmox-vms" / f.name).read_bytes())
+        self.assertNotIn("provision", (self.control / "postinst").read_text())
+        self.assertFalse((self.root / "etc/pve-maint/provision").exists())
+
     def test_wrappers(self):
         # Substitute a recorder for the installed interpreter and Make. No real
         # command reaches the host or the installed feature state.
@@ -116,6 +136,10 @@ exec /usr/bin/install "$@"
         for command in ("features", "enable", "disable", "setup", "connections", "pair", "crescendo"):
             args = [command, "two words", "$HOME", "*", "--follow"]
             self.assertEqual(run(wrapper, *args), ["-I", "-B", LAUNCHER, *args])
+        self.assertEqual(run(wrapper, "provision", "plan"),
+                         ["-I", "-B", "/usr/lib/pve-maint/pvem_provision.py", "plan"])
+        self.assertEqual(run(wrapper, "help", "provision", "stage"), (ROOT / "docs/ARTIFACTS.md").read_text().splitlines())
+        self.assertEqual(run(wrapper, "help", "provision"), (ROOT / "docs/PROVISION.md").read_text().splitlines())
         self.assertEqual(run(wrapper, "update")[-1], "update")
         self.assertEqual(run(wrapper, "dashboard")[-1], "dashboard")
         help_text = "\n".join(run(wrapper, "help"))

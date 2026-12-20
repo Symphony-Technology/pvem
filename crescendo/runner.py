@@ -22,6 +22,26 @@ def playbook():
     return ctx.digest({name: hashlib.sha256(body).hexdigest() for name, body in files.items()}), files
 
 
+def inventory(root, a, credential, **variables):
+    known = root / "known"
+    address = a["host"] if a["port"] == 22 else f'[{a["host"]}]:{a["port"]}'
+    known.write_text(address + " " + a["host_key"] + "\n")
+    # Only generated keys are interpreted as Ansible inventory variables.
+    host = dict(ansible_host=a["host"], ansible_port=a["port"], ansible_connection="ssh",
+                ansible_user=a["user"], approved_machine_sha256=a["machine"],
+                ansible_ssh_private_key_file=str(credential),
+                ansible_ssh_common_args=f"-F /dev/null -o UserKnownHostsFile={known} "
+                                        "-o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes "
+                                        "-o IdentityAgent=none -o UpdateHostKeys=no")
+    host.update(variables)
+    inventory = {"all":{"children":{"crescendo_guest":{"hosts":{"target":host}}}}}
+    (root / "inventory.yml").write_bytes(ctx.encode(inventory))
+    (root / "ansible.cfg").write_text("[defaults]\nhost_key_checking=True\nretry_files_enabled=False\n")
+    env = dict(PATH="/usr/bin:/bin:/usr/local/bin", HOME=str(root), ANSIBLE_CONFIG=str(root / "ansible.cfg"),
+               ANSIBLE_NOCOLOR="1", ANSIBLE_HOST_KEY_CHECKING="True", ANSIBLE_HOME=str(root / ".ansible"))
+    return env
+
+
 def ansible(a, credential, expires):
     digest, files = playbook()
     require(digest == a["playbook"])
@@ -29,21 +49,7 @@ def ansible(a, credential, expires):
         root = Path(tmp)
         for name, body in files.items():
             (root / name).write_bytes(body)
-        known = root / "known"
-        address = a["host"] if a["port"] == 22 else f'[{a["host"]}]:{a["port"]}'
-        known.write_text(address + " " + a["host_key"] + "\n")
-        # Only generated keys are interpreted as Ansible inventory variables.
-        host = dict(ansible_host=a["host"], ansible_port=a["port"], ansible_connection="ssh",
-                    ansible_user=a["user"], approved_machine_sha256=a["machine"],
-                    ansible_ssh_private_key_file=str(credential),
-                    ansible_ssh_common_args=f"-F /dev/null -o UserKnownHostsFile={known} "
-                                            "-o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes "
-                                            "-o IdentityAgent=none -o UpdateHostKeys=no")
-        inventory = {"all":{"children":{"crescendo_guest":{"hosts":{"target":host}}}}}
-        (root / "inventory.yml").write_bytes(ctx.encode(inventory))
-        (root / "ansible.cfg").write_text("[defaults]\nhost_key_checking=True\nretry_files_enabled=False\n")
-        env = dict(PATH="/usr/bin:/bin:/usr/local/bin", HOME=tmp, ANSIBLE_CONFIG=str(root / "ansible.cfg"),
-                   ANSIBLE_NOCOLOR="1", ANSIBLE_HOST_KEY_CHECKING="True", ANSIBLE_HOME=str(root / ".ansible"))
+        env = inventory(root, a, credential)
         with tempfile.TemporaryFile(dir=tmp) as log:
             require(time.time() < expires)
             run = subprocess.run([ANSIBLE, "--check", "-i", "inventory.yml", "guest-readiness.yml"],
