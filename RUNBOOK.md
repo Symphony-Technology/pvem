@@ -19,6 +19,12 @@ notes, not in this repository):
 
 Ideally admin access (SSH, web UI on 8006) goes over a mesh VPN such as
 **NetBird** only, with the host firewalls blocking it on the LAN.
+Leave loopback open when you do: PVEM's read-only API token calls
+`https://127.0.0.1:8006` on each node, so a rule such as
+`iptables -A INPUT ! -i wt0 -p tcp --dport 8006 -j DROP` needs
+`iptables -I INPUT -i lo -j ACCEPT` before it, or `pvem ai-verify` and the AI
+setup health check fail. A standalone node (one host, no cluster) works the
+same way; `pve_maint.py topology` shows which you have.
 
 ## 1. Pre-flight - `pve_maint.py status`
 

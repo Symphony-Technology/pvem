@@ -28,6 +28,16 @@
   Standard updates still check ancestry and refuse downgrades.
 - Included the standalone AI cluster-status verification fix and the
   following changes already on main since 2.13.1.
+- `pvem update`: a node whose recorded setup commit is not in the history of
+  `main` now stops with a message that names the node and points to the
+  history migration, instead of `git merge-base failed`.
+- Docs: PVEM's read-only API token calls `https://127.0.0.1:8006` on each
+  node (`pvem ai-verify`, the AI setup health check). A host firewall rule
+  that drops port 8006 outside the mesh VPN, such as
+  `! -i wt0 --dport 8006 -j DROP`, also drops loopback, so accept `lo`
+  before it. Noted in README, RUNBOOK and UPDATE. README also covers
+  standalone installs, `PVEM_REPO` under `sudo`, quorum for updates and how
+  to confirm an update worked; the stale 2.9.0 first-upgrade note is gone.
 
 ### Feature policies (AI sandbox first)
 

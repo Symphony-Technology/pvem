@@ -103,8 +103,9 @@ class Update(unittest.TestCase):
 
     def test_unrelated_history_aborts(self):
         self.inspect.return_value={"node1":("2.9.0","f"*40,[])}
-        with self.assertRaises(u.pm.Abort):
+        with self.assertRaisesRegex(u.pm.Abort,"node1 was set up from ffffffffffff.*ROLLBACK.md section 4"):
             self.run_review("update")
+        self.assertFalse((self.review/"ran").exists())
 
     def test_mcp_cannot_update(self):
         shell=ai.Approver(ROOT/"Makefile","test")

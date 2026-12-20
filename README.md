@@ -26,8 +26,8 @@ It automates the manual process in [RUNBOOK.md](RUNBOOK.md).
 
 ## Install from a fresh clone
 
-On one root console in a working, quorate Proxmox VE 9 cluster, use a
-trusted checkout. The account cloning the repository needs GitHub access.
+On one root console in a working, quorate Proxmox VE 9 cluster, or on a
+single standalone Proxmox VE 9 host, use a trusted checkout. The account cloning the repository needs GitHub access.
 Run these commands on the node that will keep the cluster signing key.
 
 ```bash
@@ -62,6 +62,12 @@ firewall enforcement and management access for your own network. PVEM
 does not change the cluster-wide firewall policy or reproduce another
 site's guests, identities, VLANs, storage layout, or credentials.
 
+Keep `https://127.0.0.1:8006` reachable on every node: PVEM's read-only API
+token uses it for `pvem ai-verify` and the AI setup health check. If a host
+firewall rule limits port 8006 to a mesh VPN interface, for example
+`iptables -A INPUT ! -i wt0 -p tcp --dport 8006 -j DROP`, accept loopback
+before it with `iptables -I INPUT -i lo -j ACCEPT`.
+
 Once the agents are ready, run `pvem ai-hosts`. Sign in on each host you
 want to use, for example on a host named `dev`:
 
@@ -76,11 +82,12 @@ Run on the original signing host. The commands below assume root. From
 an authorized regular login such as `main`, preview with
 `sudo /usr/sbin/pvem update APPLY=0` and review with
 `sudo /usr/sbin/pvem update`. Updates require explicit elevation.
-Git needs read access to
-the repository named by `PVEM_REPO` (see `.env.example`). PVEM uses the dedicated GitHub SSH identity
+Updates come from `main` of the repository named by `PVEM_REPO` (see
+`.env.example`; unset means the public repository). `sudo` drops that
+variable, so set it in root's login shell if you use a fork. Git needs read
+access to it. PVEM uses the dedicated GitHub SSH identity
 `/root/.ssh/pvem_github_ed25519` when present and Git HTTPS credentials otherwise.
-For the first upgrade from 2.9.0, run `python3 -I -B pvem_update.py` in a
-trusted checkout containing this updater.
+On a cluster the update needs quorum; a standalone node always has it.
 
 ```bash
 pvem update APPLY=0
@@ -106,6 +113,10 @@ reviewed commit. For a missing revision, review the installation manually
 before setting an explicit `PVEM_UPDATE_BASELINE`. For a pre-squash record,
 follow [the one-time history migration](docs/ROLLBACK.md#4-updates-after-the-history-was-replaced).
 A baseline cannot override a recorded revision. Downgrades are refused.
+
+To confirm an update worked, run `pvem update APPLY=0` again: every node
+should show the new version as `current`, followed by `Already up to date.`
+Then check `pvem agent-status` and `pvem ai-hosts`.
 
 ### Writing the operator summary
 

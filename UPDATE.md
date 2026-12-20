@@ -10,6 +10,9 @@ replacement requires the one-time migration in docs/ROLLBACK.md section 4.
 Use the new trusted checkout for both the upgrade preview and installation.
 Ordinary updates still require a common history and refuse downgrades.
 
+API token checks need `https://127.0.0.1:8006` on each node. If a firewall
+rule drops 8006 outside the mesh VPN (`! -i wt0`), accept `lo` before it.
+
 ## Optional node provisioning
 
 For optional MinIO or S3 staging, see `pvem help provision stage`.

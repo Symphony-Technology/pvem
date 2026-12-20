@@ -104,7 +104,12 @@ def review(folder, revision, target, notes, nodes, preview):
             check(version == target, f"{name} package version disagrees with its setup record")
             print(f"  {name}  {version}  current")
             continue
-        git(folder, "merge-base", "--is-ancestor", base, revision)
+        try:
+            git(folder, "merge-base", "--is-ancestor", base, revision)
+        except pm.Abort:
+            raise pm.Abort(f"{name} was set up from {base[:12]}, which is not in the history of main on {REPO}. "
+                           "If it was installed before the history was replaced, move it over once with "
+                           "docs/ROLLBACK.md section 4, then run pvem update again.") from None
         bases.add(base)
         pending.append(name)
         print(f"  {name}  {version} ({base[:12]}{' release baseline' if not recorded else ''}) -> {target}")

@@ -97,8 +97,9 @@ git push origin pre-release/<branch>:refs/heads/<branch>   # each other branch y
 
 Each node records the commit it was set up from in
 `/var/lib/pve-maint/setup-revision`. After the squash those commits no longer
-exist on `main`, so `pvem update` stops with `git merge-base failed`. Move the
-nodes onto the new history once:
+exist on `main`, so `pvem update` stops with "<node> was set up from
+<commit>, which is not in the history of main" (`git merge-base failed` in
+earlier versions). Move the nodes onto the new history once:
 
 1. On the original signing host, as root, make a trusted checkout of the new
    `main` and confirm that its code is what you reviewed:
@@ -130,7 +131,7 @@ checkout of `pre-release/main`.
 
 ## 5. Revert standalone and no-quorum support
 
-This change (see [CHANGELOG.md](../CHANGELOG.md), "Unreleased: standalone
+This change (see [CHANGELOG.md](../CHANGELOG.md), PVEM 2.14.0, "Standalone
 nodes and clusters without quorum") adds no configuration files, ledger fields
 or package changes, so nothing on the nodes needs cleaning up.
 
