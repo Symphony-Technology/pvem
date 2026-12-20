@@ -2,6 +2,11 @@
 
 For agent checks, desktop capabilities, or a reviewed operation in Crescendo Workspaces, start with [Extending the Proxmox integration](docs/crescendo/extending.md). Local targets and audit checks stay local unless a separate capability is explicitly reviewed.
 
+For required checks around upgrades and reboots, use the separate
+[maintenance policy](docs/MAINTENANCE.md). This root-owned YAML file can
+require Kubernetes readiness, reviewed scripts or a VM Chat review.
+The drop-in switches below do not override maintenance gates.
+
 The core (`pve_maint.py` + `Makefile`) stays generic. It knows nothing about
 what is installed on the machines. Anything site-specific goes into
 **drop-in files**, so the core can be upgraded without merge conflicts, and

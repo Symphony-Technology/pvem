@@ -125,6 +125,15 @@ file = "RUNBOOK.md"
 title = "AGENT: the node agent, rollouts and its security model"
 file = "AGENT.md"
 
+[topics.maintenance]
+title = "Maintenance gates for upgrades and rolling reboots"
+file = "MAINTENANCE.md"
+
+[targets.maintenance-check]
+details = "Validate the root-owned /etc/pve-maint/maintenance.yml and local prerequisites. Preview the required gates without running scripts, contacting Kubernetes, starting VMs or upgrading packages. See pvem help maintenance."
+examples = ["pvem maintenance-check"]
+see_also = ["upgrade", "reboot", "resume", "rollout-start"]
+
 [topics.extending]
 title = "EXTENDING: drop-in targets, checks and agent extensions"
 file = "EXTENDING.md"
@@ -401,7 +410,7 @@ see_also = ["upgrade", "dns"]
 details = "Upgrades packages node by node (apt dist-upgrade), the local node last. Your changed config files are kept, and an upgrade that would REMOVE packages is refused unless ARGS='--allow-removals'. Afterwards it reports which nodes need a reboot; it doesn't reboot."
 examples = ["pvem upgrade", "pvem upgrade NODES=pve-dev1 APPLY=1"]
 notes = ["Only apt-managed software is upgraded; see `pvem inventory` for the rest.", "For upgrade + reboot with sign-off per node, prefer the agent rollout: pvem doc rollout-start."]
-see_also = ["pending", "reboot", "upgrade-guests", "rollout-start"]
+see_also = ["maintenance-check", "pending", "reboot", "upgrade-guests", "rollout-start"]
 
 [targets.upgrade-guests]
 details = "Like upgrade, and also upgrades running Debian/Ubuntu containers. Each container is snapshotted first where its storage allows; a container that can't be snapshotted is skipped rather than upgraded unprotected."
@@ -419,7 +428,7 @@ see_also = ["kernels"]
 details = "Rolling reboot of the nodes that need one (new kernel or libraries), one at a time, the local node last. For each node: check quorum survives without it, shut down its guests (or migrate them), reboot, wait for it to rejoin, restart guests, settle 60s, then the next node. FORCE=1 reboots even nodes that don't need it."
 examples = ["pvem reboot", "pvem reboot NODES=pve-dev1,pve-prod2 APPLY=1"]
 notes = ["Rebooting the node you run on ends your session; a one-shot unit resumes the job after boot (see resume).", "Prefer the agent rollout for prod: each node waits for your sign-off before the next one starts."]
-see_also = ["reboot-node", "rollout-start", "resume", "kernels"]
+see_also = ["maintenance-check", "reboot-node", "rollout-start", "resume", "kernels"]
 
 [targets.reboot-node]
 details = "Reboots one node with the same safety steps as reboot: quorum check, guest shutdown/migration, wait for rejoin, restart guests. Only if it needs a reboot unless FORCE=1."
@@ -620,7 +629,7 @@ examples = ["pvem rollout-reject NODE=pve-prod2 APPLY=1"]
 see_also = ["rollout-retry", "rollout-abort"]
 
 [targets.rollout-retry]
-details = "Restarts a failed node's step and resumes the rollout. The upgrade is idempotent and it reboots only if still needed, so a retry after a manual fix is safe."
+details = "Restarts a failed node's step and resumes the rollout. A failed post-reboot gate retries verification against the original maintenance policy without upgrading or rebooting again. Other failures restart the node's step."
 examples = ["pvem rollout-retry NODE=pve-prod1 APPLY=1"]
 see_also = ["rollout-status"]
 

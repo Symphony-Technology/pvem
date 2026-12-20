@@ -110,6 +110,8 @@ storage: ## storage status on every node
 > $(RUN) 'pvesm status'
 tasks: ## recent failed tasks on every node
 > $(RUN) 'pvesh get /nodes/$$(hostname)/tasks --errors 1 --limit 15'
+maintenance-check: ## validate the local maintenance.yml and preview its gates without running them
+> $(PM) maintenance-check
 config: ## effective pve-maint settings and their source (OPERATOR=user)
 > $(PM) config $(ONE)
 
