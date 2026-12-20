@@ -30,7 +30,7 @@ import time
 import tomllib
 from pathlib import Path
 
-VERSION = "2.15.0"
+VERSION = "2.16.0"
 HERE = Path(__file__).resolve().parent
 INSTALLED_MK = Path("/usr/share/pve-maint/Makefile")
 
@@ -243,7 +243,7 @@ class Docs:
         self.params: dict[str, dict] = {}
         self.topics: dict[str, dict] = {}
         self.warnings: list[str] = []
-        self.topic_dirs = [makefile.parent, Path("/usr/share/doc/pve-maint")]
+        self.topic_dirs = [makefile.parent, makefile.parent / "docs", Path("/usr/share/doc/pve-maint")]
         for d in doc_dirs(makefile):
             if not d.is_dir():
                 continue

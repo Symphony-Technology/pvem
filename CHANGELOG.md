@@ -1,5 +1,16 @@
 # Changelog
 
+## PVEM 2.16.0
+
+- Added [optional checks](docs/MAINTENANCE.md) before and after package
+  upgrades and rolling reboots, including local resume and agent sign-off.
+  Validate a root-owned `maintenance.yml` with `pvem maintenance-check`.
+- Wait for Kubernetes node readiness, run an approved script in a transient
+  service, or request a [one-turn VM Chat review](docs/MAINTENANCE-REVIEW.md)
+  before installing host packages. AI review requires a human at the console.
+- Dry runs use existing package lists and launch no checks. After pre-upgrade
+  checks, a changed package plan requires a fresh review.
+
 ## PVEM 2.15.0
 
 - Run `pvem pair` at a private worker console for guided

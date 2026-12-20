@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import bootstrap as b
 import pve_maint as pm
+import pvem_maintenance as gates
 import pve_maint_agent as agent
 import pvem_cli as cli
 import pvem_dashboard as ui
@@ -54,6 +55,7 @@ class Topology(unittest.TestCase):
         self.enterContext(patch.object(pm, "node_address", return_value="10.10.9.5"))
         self.sh = self.enterContext(patch.object(pm, "sh", return_value=NOT_A_CLUSTER))
         self.enterContext(patch.object(pm.out, "logfile", None))
+        self.enterContext(patch.object(gates, "CONFIG", self.root / "maintenance.yml"))
 
     def use(self, members, quorum=None):
         self.members.write_text(json.dumps(members))
@@ -270,6 +272,29 @@ class Topology(unittest.TestCase):
         archived = json.loads(next(a.ledger.archive_dir.glob("rollout-*.json")).read_text())
         self.assertEqual(archived["status"], "done")
         self.assertEqual(archived["history"][0]["event"], "turn started (standalone node, no cluster quorum to keep)")
+
+    def test_agent_reboot_gate_failure_halts_rollout_before_signoff(self):
+        self.use(STANDALONE)
+        a = self.agent(None)
+        self.rollout(a, ["pve-solo"])
+        plan = gates.Plan(gates.parse((ROOT / "maintenance.example.yml").read_bytes()), "policy")
+        with patch.object(gates, "load", return_value=plan), patch.object(pm, "upgrade_node", return_value=True), \
+                patch.object(pm, "node_facts", return_value={"needs_reboot": True}), \
+                patch.object(pm, "node_healthy", return_value=True), patch.object(pm, "guests_on", return_value=[]), \
+                patch.object(gates.Plan, "run", side_effect=[None, gates.Refused("blocked"), None]) as run, \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(a.rollout_step(), "rebooting")
+            self.assertEqual(a.rollout_step(), "failed")
+            self.assertEqual([c.args[0] for c in run.call_args_list], ["before_reboot", "after_reboot"])
+            r = a.ledger.read_rollout()
+            self.assertEqual(r["status"], "halted")
+            self.assertEqual(r["nodes"]["pve-solo"]["state"], "failed")
+            self.assertIn("blocked", r["nodes"]["pve-solo"]["error"])
+            retry = pm.parse_args(["rollout", "retry", "pve-solo", "--ledger-dir", str(self.root / "ledger")])
+            self.assertEqual(pm.cmd_rollout(self.cfg(), pm.discover(), Mock(), retry, "root"), 0)
+            self.assertEqual(a.ledger.read_rollout()["nodes"]["pve-solo"]["state"], "verifying")
+            self.assertEqual(a.rollout_step(), "signed-off")
+            self.assertEqual([c.args[0] for c in run.call_args_list], ["before_reboot", "after_reboot", "after_reboot"])
 
     def test_agent_waits_without_quorum_and_records_nothing(self):
         self.no_quorum()

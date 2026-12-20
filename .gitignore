@@ -8,3 +8,7 @@ dist/
 .env.*
 !.env.example
 *.env
+
+# Live site policy and its private Kubernetes profiles
+/maintenance.yml
+/kubeconfigs/

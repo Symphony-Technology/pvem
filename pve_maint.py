@@ -7,6 +7,7 @@ Automates the process documented in RUNBOOK.md:
   topology  standalone node, quorate cluster or cluster without quorum (read-only)
   logs      scan each node's journal for errors and map them to known fixes
   audit     security posture report (markdown + json)
+  maintenance-check   validate the local maintenance.yml and preview required checks
   upgrade   apt dist-upgrade each node, one at a time, with safety checks
   reboot    rolling, quorum-safe reboots, one node at a time
   run       upgrade -> logs -> audit -> rolling reboot
@@ -65,7 +66,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSION = "2.15.0"
+VERSION = "2.16.0"
 
 DEFAULTS: dict = {
     "nodes": [],                 # empty = every cluster node
@@ -1104,6 +1105,45 @@ def cmd_exec(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Namespa
             rc = 1
     return rc
 
+# ----------------------------------------------------------------- maintenance gates
+
+
+def maintenance(cfg, *phases, node=None, simulation=None, expected=None, agent=False, validating=False):
+    """Prepare the local policy once per command, or enforce a specific node boundary."""
+    # The packaged launcher uses Python isolated mode. Snapshot-only builds
+    # also import this engine and never need the maintenance modules.
+    if str(PROJECT_DIR) not in sys.path:
+        sys.path.insert(0, str(PROJECT_DIR))
+    import pvem_maintenance as gates
+
+    try:
+        if "_maintenance" not in cfg:
+            cfg["_maintenance"] = gates.load()
+        plan = cfg["_maintenance"]
+        if expected is not None and expected != plan.digest:
+            raise Abort("maintenance.yml changed during reboot. Restore the reviewed policy and retry.")
+        if node is None:
+            prepared = cfg.setdefault("_prepared_phases", set())
+            remaining = set(phases or gates.PHASES) - prepared
+            plan.prepare(remaining, out, dry=cfg["dry_run"], agent=agent, validating=validating)
+            prepared.update(remaining)
+        elif plan.hooks:
+            plan.run(phases[0], node.name, out, dry=cfg["dry_run"], simulation=simulation)
+        return plan
+    except gates.Refused as e:
+        raise Abort(f"maintenance checks: {e}") from None
+
+
+def before_reboot(cfg: dict, cluster: Cluster, node: Node) -> str:
+    plan = maintenance(cfg, "before_reboot", node=node)
+    # A check may take several minutes. Never evacuate on a stale quorum reading.
+    if plan.hooks and not cfg["dry_run"]:
+        ok, why = quorum_safe_without(cluster, node.name, cfg)
+        if not ok:
+            raise Abort(f"{node.name}: no longer safe to reboot: {why}")
+    return plan.digest
+
+
 # ----------------------------------------------------------------- upgrade
 
 
@@ -1131,14 +1171,21 @@ def upgrade_guests(cfg: dict, runner: Runner, node: Node) -> None:
 
 def upgrade_node(cfg: dict, runner: Runner, node: Node) -> bool:
     out.step(f"upgrade: {node.name}")
-    r = runner.run(node, "apt-get update 2>&1", 600)
-    errs = [l for l in r.stdout.splitlines() if l.startswith(("E:", "W:", "Err"))]
-    for e in errs:
-        out.warn(f"  {e}")
-    if r.returncode != 0 or any("resolv" in e for e in errs):
-        out.err(f"{node.name}: apt-get update failed (DNS/repo problem?) - not upgrading")
-        return False
-    sim = runner.run(node, "apt-get -s dist-upgrade", 300).stdout
+    maintenance(cfg, "before_upgrade", "after_upgrade")
+    if cfg["dry_run"]:
+        out.info("[dry-run] simulating from current package lists without refreshing them")
+    else:
+        r = runner.run(node, "apt-get update 2>&1", 600)
+        errs = [l for l in r.stdout.splitlines() if l.startswith(("E:", "W:", "Err"))]
+        for e in errs:
+            out.warn(f"  {e}")
+        if r.returncode != 0 or any("resolv" in e for e in errs):
+            out.err(f"{node.name}: apt-get update failed (DNS/repo problem?) - not upgrading")
+            return False
+    result = runner.run(node, "apt-get -s dist-upgrade", 300)
+    if result.returncode:
+        raise Abort(f"{node.name}: package simulation failed, upgrade blocked")
+    sim = result.stdout
     inst = [l.split()[1] for l in sim.splitlines() if l.startswith("Inst ")]
     remv = [l.split()[1] for l in sim.splitlines() if l.startswith("Remv ")]
     out.info(f"  {len(inst)} to install/upgrade, {len(remv)} to remove")
@@ -1147,6 +1194,16 @@ def upgrade_node(cfg: dict, runner: Runner, node: Node) -> bool:
         if not cfg["allow_removals"]:
             out.err(f"{node.name}: upgrade would remove packages; re-run with --allow-removals after review")
             return False
+    plan = maintenance(cfg, "before_upgrade", node=node, simulation=sim if inst else None)
+    if not cfg["dry_run"] and any(h.phase == "before_upgrade" for h in plan.hooks):
+        upgrade_quorum_gate(cfg)
+        if inst:
+            # Confirm the package changes are still the ones the operator reviewed.
+            fresh = runner.run(node, "apt-get -s dist-upgrade", 300)
+            def changes(text):
+                return sorted(line for line in text.splitlines() if line.startswith(("Inst ", "Remv ", "Conf ")))
+            if fresh.returncode or changes(fresh.stdout) != changes(sim):
+                raise Abort(f"{node.name}: package plan changed during maintenance checks. Review again.")
     if not inst:
         out.ok(f"{node.name}: already up to date")
     else:
@@ -1170,6 +1227,7 @@ def upgrade_node(cfg: dict, runner: Runner, node: Node) -> bool:
         out.ok(f"{node.name}: upgrade done; reboot needed: {'yes' if f['needs_reboot'] else 'no'}")
     if cfg["include_guests"]:
         upgrade_guests(cfg, runner, node)
+    maintenance(cfg, "after_upgrade", node=node)
     return True
 
 
@@ -1195,7 +1253,12 @@ def cmd_upgrade(cfg: dict, cluster: Cluster, runner: Runner) -> int:
     nodes = select_nodes(cfg, cluster, runner)
     if not confirm(cfg, f"Upgrade packages on {', '.join(n.name for n in nodes)}?"):
         return 1
-    failed = [n.name for n in nodes if not upgrade_node(cfg, runner, n)]
+    failed = []
+    for n in nodes:
+        if not upgrade_node(cfg, runner, n):
+            failed.append(n.name)
+            if cfg.get("_maintenance") and cfg["_maintenance"].hooks:
+                break
     if failed:
         out.err(f"upgrade failed/skipped on: {', '.join(failed)}")
         return 1
@@ -1309,7 +1372,7 @@ def install_resume_unit(cfg: dict) -> None:
     script = Path(sys.argv[0]).resolve()
     unit = (f"[Unit]\nDescription=pve-maint: resume after local reboot\n"
             f"After=pve-cluster.service pve-guests.service network-online.target\nWants=network-online.target\n\n"
-            f"[Service]\nType=oneshot\nExecStart={sys.executable} {script} resume --yes\n\n"
+            f"[Service]\nType=oneshot\nExecStart={sys.executable} -I {script} resume --yes\n\n"
             f"[Install]\nWantedBy=multi-user.target\n")
     if cfg["dry_run"]:
         out.info(f"[dry-run] would install {RESUME_UNIT}")
@@ -1337,7 +1400,9 @@ def reboot_node(cfg: dict, runner: Runner, cluster: Cluster, node: Node, ha: set
     if not confirm(cfg, f"Reboot {node.name} now? guests: {gdesc}; guest action: {cfg['guest_action']}"):
         out.warn(f"{node.name}: skipped by operator")
         return True
+    digest = before_reboot(cfg, cluster, node)
     st = evacuate(cfg, runner, node, ha)
+    st["maintenance_digest"] = digest
     st["expect_kernel"] = facts.get("newest")
     sp = state_path(cfg, node.name)
     if not cfg["dry_run"]:
@@ -1362,6 +1427,7 @@ def reboot_node(cfg: dict, runner: Runner, cluster: Cluster, node: Node, ha: set
         return False
     out.ok(f"{node.name} back online, cluster quorate")
     restore(cfg, runner, node, st)
+    maintenance(cfg, "after_reboot", node=node)
     sp.unlink(missing_ok=True)
     return True
 
@@ -1376,6 +1442,8 @@ def check_migration(cfg: dict, cluster: Cluster) -> None:
 
 def cmd_reboot(cfg: dict, cluster: Cluster, runner: Runner) -> int:
     check_migration(cfg, cluster)
+    if cfg["reboot"] != "never":
+        maintenance(cfg, "before_reboot", "after_reboot")
     nodes = select_nodes(cfg, cluster, runner)
     ha = ha_sids()
     out.info(f"rolling reboot order: {' -> '.join(n.name for n in nodes)} (reboot={cfg['reboot']})")
@@ -1396,9 +1464,17 @@ def cmd_resume(cfg: dict, cluster: Cluster, runner: Runner) -> int:
         out.info("nothing to resume")
     else:
         st = json.loads(sp.read_text())
+        if cfg["dry_run"]:
+            maintenance(cfg, "after_reboot", expected=st.get("maintenance_digest"))
+            out.info("[dry-run] would restore guests and complete resume")
+            return 0
         if not wait_for(lambda: node_healthy(runner, node, st.get("expect_kernel")), cfg["boot_timeout"], 15, "local node healthy"):
             return 1
-        restore(cfg, runner, node, st)
+        # Restore guests even when a changed or missing hook must block sign-off.
+        if not st.get("restored"):
+            restore(cfg, runner, node, st)
+            write_json_atomic(sp, dict(st, restored=True), ROLLOUT_MAX_BYTES)
+        maintenance(cfg, "after_reboot", node=node, expected=st.get("maintenance_digest"))
         sp.unlink()
         out.ok(f"{node.name}: resume complete")
     if RESUME_UNIT.exists() and not cfg["dry_run"]:
@@ -1741,12 +1817,19 @@ def cmd_rollout(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Name
             if not confirm(cfg, f"Skip {target} entirely in this rollout?"):
                 return 1
             r = transition(ledger, target, ("pending", "failed"), "skipped", actor, "skipped by operator", members)
-        else:  # retry: a failed node starts over (upgrade is idempotent, reboot only if still needed)
+        else:  # retry
             with ledger.lock():
                 r = ledger.read_rollout(members)
                 if not r or r["nodes"].get(target, {}).get("state") != "failed":
                     raise Abort(f"{target} is not in state 'failed'")
-                r["nodes"][target] = {"state": "pending", "since": now_iso()}
+                ns = r["nodes"][target]
+                if ns.get("retry_verification") is True and ns.get("boot_id"):
+                    # Starting over could skip the failed post-reboot check once
+                    # the target kernel is current. Keep its original policy binding.
+                    ns.pop("error", None)
+                    ns.update(state="verifying", since=now_iso())
+                else:
+                    r["nodes"][target] = {"state": "pending", "since": now_iso()}
                 r["status"] = "active"
                 rollout_event(r, actor, "retry requested; rollout resumed", target)
                 ledger.write_rollout(r)
@@ -1961,7 +2044,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                                 epilog="Run 'pve_maint.py config' to see effective settings and their source.")
     p.add_argument("command", choices=["status", "logs", "audit", "inventory", "upgrade", "reboot", "run",
                                        "resume", "exec", "config", "rollout", "agents", "deploy",
-                                       "linkevents", "topology"])
+                                       "linkevents", "topology", "maintenance-check"])
     p.add_argument("action", nargs="?", help="rollout: start|status|signoff|reject|retry|skip|pause|resume|abort; "
                                               "agents: [detail <node> | task <node> --task <id> | install-ext --file F]")
     p.add_argument("target", nargs="?", help="rollout signoff/reject/retry/skip: node name")
@@ -2032,6 +2115,11 @@ def main(argv: list[str]) -> int:
             return cmd_config(cfg, sources, user)
         if os.geteuid() != 0:
             raise Abort("must run as root on a cluster node")
+        if args.command == "maintenance-check":
+            plan = maintenance(dict(cfg, dry_run=False), validating=True)
+            out.ok(f"{len(plan.hooks)} maintenance checks configured. No hooks executed." if plan.hooks else
+                   "No /etc/pve-maint/maintenance.yml. Maintenance hooks disabled.")
+            return 0
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         report_dir = Path(cfg["log_dir"])
         report_dir.mkdir(parents=True, exist_ok=True)
@@ -2072,6 +2160,8 @@ def main(argv: list[str]) -> int:
             return cmd_resume(cfg, cluster, runner)
         if args.command == "run":
             check_migration(cfg, cluster)
+            if cfg["reboot"] != "never":
+                maintenance(cfg)
             rc = cmd_upgrade(cfg, cluster, runner)
             if rc:
                 out.err("upgrade stage failed; not rebooting")

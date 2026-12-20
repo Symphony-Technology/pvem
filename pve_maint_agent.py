@@ -22,8 +22,9 @@ Security model (details in AGENT.md):
   * Every extension command runs in a transient systemd unit with sandboxing
     and resource limits; full-root ("none") requires allow_unsandboxed=true in
     the node's local agent.toml.
-  * Rollout actions are fixed, built-in code paths (upgrade, guest shutdown and
-    restart, reboot, verify). Any error halts the rollout.
+  * Rollout actions follow fixed transitions. An optional root-owned local
+    maintenance.yml adds Kubernetes checks or digest-pinned sandboxed scripts.
+    No hook definition, path or argument is accepted from the ledger.
 """
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-AGENT_VERSION = "2.15.0"
+AGENT_VERSION = "2.16.0"
 DEFAULT_CONFIG = Path("/etc/pve-maint/agent.toml")
 AI_POLICY = Path("/etc/pve-maint/ai-managed.json")
 AI_STATE = Path("/var/lib/pve-maint/ai-setup.json")
@@ -74,7 +75,7 @@ def insecure(path: Path, kind: str = "file") -> str | None:
 
 # The agent imports the engine from its own directory, but only after checking
 # that nobody but root can have placed or changed it (python -I does not add it).
-for _f in (HERE / "pve_maint.py", Path(__file__).resolve()):
+for _f in (HERE / "pve_maint.py", HERE / "pvem_maintenance.py", Path(__file__).resolve()):
     _why = insecure(_f)
     if _why:
         sys.exit(f"refusing to start: {_why}")
@@ -547,14 +548,15 @@ class Agent:
         r = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True)
         return r.stdout.strip() == "stopping"
 
-    def fail(self, reason: str, expect: tuple[str, ...]) -> None:
+    def fail(self, reason: str, expect: tuple[str, ...], *, retry_verification=False) -> None:
         if self.system_stopping():
             log("warn", f"rollout: not recording failure ({reason}) - this node is shutting down")
             return
         self.alert(f"rollout:{self.node}", f"rollout: {self.node} FAILED - {reason}")
         try:
             pm.transition(self.ledger, self.node, expect, "failed", self.actor(), f"failed: {reason}",
-                          set(self.members["nodelist"]), error=reason[:300])
+                          set(self.members["nodelist"]), error=reason[:300],
+                          **({"retry_verification": True} if retry_verification else {}))
         except pm.Abort as e:
             log("err", f"could not record failure: {e}")
 
@@ -648,10 +650,20 @@ class Agent:
         if state == "upgrading":
             self.busy_with = "upgrade"
             self.publish("upgrading")
-            ok = True
+            phases = []
             if opts["upgrade"]:
-                ok = pm.upgrade_node(cfg, runner, me)
-            self.busy_with = None
+                phases.extend(("before_upgrade", "after_upgrade"))
+            if opts["reboot"] != "never":
+                phases.extend(("before_reboot", "after_reboot"))
+            try:
+                if phases:
+                    pm.maintenance(cfg, *phases, agent=True)
+                ok = not opts["upgrade"] or pm.upgrade_node(cfg, runner, me)
+            except pm.Abort as e:
+                self.fail(str(e), ("upgrading",))
+                return "failed"
+            finally:
+                self.busy_with = None
             if not ok:
                 self.fail("package upgrade failed (see agent journal)", ("upgrading",))
                 return "failed"
@@ -664,12 +676,13 @@ class Agent:
                 return "verifying"
             ha = pm.ha_sids()
             try:
+                digest = pm.before_reboot(cfg, cluster, me)
                 st = pm.evacuate(cfg, runner, me, ha)
             except pm.Abort as e:
-                self.fail(f"could not stop guests: {e}", ("upgrading",))
+                self.fail(f"pre-reboot step failed: {e}", ("upgrading",))
                 return "failed"
             tr(("upgrading",), "rebooting", f"rebooting into {facts.get('newest')}",
-               boot_id=self.boot_id(), expect_kernel=facts.get("newest", ""),
+               boot_id=self.boot_id(), expect_kernel=facts.get("newest", ""), maintenance_digest=digest,
                running_guests=st["running"], ha_maintenance=st["ha_maintenance"])
             # the ledger entry is committed (quorum-replicated) before the reboot is triggered
             if self.simulate:
@@ -712,6 +725,12 @@ class Agent:
                     return "failed"
                 log("warn", f"rollout: {self.node} verifying - {'; '.join(problems)}")
                 return "verifying"
+            if ns.get("boot_id"):
+                try:
+                    pm.maintenance(cfg, "after_reboot", node=me, expected=ns.get("maintenance_digest"))
+                except pm.Abort as e:
+                    self.fail(str(e), ("verifying",), retry_verification=True)
+                    return "failed"
             if r["gate"] == "auto":
                 tr(("verifying",), "signed-off", "all automatic checks passed", signed_off_by=self.actor())
                 return "signed-off"
