@@ -1,54 +1,85 @@
 #!/usr/bin/python3 -I
-"""pvem-ai-bridge: sshd forced command for user pvembridge while an operator session is open.
+"""Guest forced command. Bind requests to their Unix owner, relay decisions from PVEM."""
 
-Relays requests written by the 'ai' user (the pvem MCP server) to the operator's pvem as JSON
-lines on stdout, and writes the operator's answers (JSON lines on stdin) back. It never runs
-anything itself: decisions and execution happen on the operator's side.
-"""
-import json, os, pwd, re, select, sys
+import json
+import os
+import pwd
+import re
+import select
+import stat
+import sys
+from pathlib import Path
 
-Q = "/var/lib/pvem-ai"
-REQ, RES, ALIVE = os.path.join(Q, "requests"), os.path.join(Q, "results"), os.path.join(Q, "bridge.alive")
-ID = re.compile(r"^[0-9]{14}-[0-9a-f]{8}$")
+ID = re.compile(r"[0-9]{14}-[0-9a-f]{8}")
+ROOT = Path("/run/pvem-herdr")
 
 
-def main() -> int:
-    ai = pwd.getpwnam("ai").pw_uid
-    for f in os.listdir(REQ):
-        try:
-            os.unlink(os.path.join(REQ, f))
-        except OSError:
-            pass
-    sent: set[str] = set()
+def channels():
+    if not ROOT.exists():
+        return {None: (Path("/var/lib/pvem-ai"), pwd.getpwnam("ai").pw_uid)}
+    return {
+        tool: (ROOT / tool, pwd.getpwnam("pvem-" + tool).pw_uid)
+        for tool in ("claude", "codex")
+        if (ROOT / tool).is_dir()
+    }
+
+
+def stage():
+    # This forced command can only deposit one binary in the disposable guest.
+    # Guest root verifies the pinned digest on its private copy before installation.
+    path = Path("/var/lib/pvembridge/herdr")
+    with path.open("xb") as f:
+        data = sys.stdin.buffer.read(48 * 1024**2 + 1)
+        if not 0 < len(data) <= 48 * 1024**2:
+            return 1
+        f.write(data)
+    return 0
+
+
+def read_request(path, uid):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        st = os.fstat(stream.fileno())
+        if st.st_uid != uid or not stat.S_ISREG(st.st_mode) or st.st_size > 16384:
+            return None
+        return json.loads(stream.read(16385))
+
+
+def main():
+    if os.environ.get("SSH_ORIGINAL_COMMAND") == "stage-herdr":
+        return stage()
+    queues = channels()
+    for base, _ in queues.values():
+        for path in (base / "requests").iterdir():
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    pending = {}
+    sent = set()
     buf = b""
     ready = False
     try:
         while True:
-            with open(ALIVE, "w"):
-                pass
+            for tool, (base, uid) in queues.items():
+                (base / "bridge.alive").touch()
+                for path in sorted((base / "requests").glob("*.json")):
+                    rid = path.stem
+                    if not ID.fullmatch(rid) or rid in sent:
+                        continue
+                    try:
+                        req = read_request(path, uid)
+                        if not isinstance(req, dict):
+                            continue
+                    except (OSError, ValueError):
+                        continue
+                    sent.add(rid)
+                    pending[rid] = base
+                    req.update(id=rid, provider=tool)
+                    print(json.dumps(req), flush=True)
             if not ready:
                 print("PVEM-BRIDGE-READY", flush=True)
                 ready = True
-            for f in sorted(os.listdir(REQ)):
-                rid = f[:-5]
-                if not f.endswith(".json") or rid in sent or not ID.match(rid):
-                    continue
-                sent.add(rid)
-                path = os.path.join(REQ, f)
-                try:
-                    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-                    st = os.fstat(fd)
-                    data = os.read(fd, 16385) if st.st_uid == ai and st.st_size <= 16384 else b""
-                    os.close(fd)
-                    req = json.loads(data)
-                    assert isinstance(req, dict)
-                except (OSError, ValueError, AssertionError):
-                    continue
-                req["id"] = rid
-                sys.stdout.write(json.dumps(req) + "\n")
-                sys.stdout.flush()
-            r, _, _ = select.select([sys.stdin.buffer], [], [], 0.5)
-            if not r:
+            if not select.select([sys.stdin.buffer], [], [], 0.5)[0]:
                 continue
             chunk = os.read(sys.stdin.fileno(), 1 << 20)
             if not chunk:
@@ -56,27 +87,20 @@ def main() -> int:
             buf += chunk
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
-                try:
-                    res = json.loads(line)
-                except ValueError:
+                res = json.loads(line)
+                rid = res.get("id")
+                base = pending.pop(rid, None)
+                if not base:
                     continue
-                rid = str(res.get("id", ""))
-                if not ID.match(rid):
-                    continue
-                tmp = os.path.join(RES, f".{rid}.tmp")
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
-                with os.fdopen(fd, "w") as fh:
-                    json.dump(res, fh)
-                os.replace(tmp, os.path.join(RES, f"{rid}.json"))
-                try:
-                    os.unlink(os.path.join(REQ, f"{rid}.json"))
-                except OSError:
-                    pass
+                tmp = base / "results" / f".{rid}.tmp"
+                with tmp.open("x") as stream:
+                    os.fchmod(stream.fileno(), 0o640)
+                    json.dump(res, stream)
+                os.replace(tmp, base / "results" / f"{rid}.json")
+                (base / "requests" / f"{rid}.json").unlink(missing_ok=True)
     finally:
-        try:
-            os.unlink(ALIVE)
-        except OSError:
-            pass
+        for base, _ in queues.values():
+            (base / "bridge.alive").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

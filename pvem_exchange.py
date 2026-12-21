@@ -236,6 +236,18 @@ def approve(step):
     return os.read(0, 80) == (word + "\n").encode()
 
 
+def scan_checkpoint(text):
+    data = text.encode()
+    check_text(data)
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        snapshot = Path(tmp) / "handoff"
+        snapshot.write_bytes(data)
+        snapshot.chmod(0o444)
+        require(isolated("text", snapshot, {}) == {"files": 1, "sha256": sha(data)})
+    print("Checks passed. Untrusted project reference", json.dumps(text), flush=True)
+    return data
+
+
 class Declined(Exception):
     pass
 
@@ -440,14 +452,7 @@ class Queue:
             text = args["summary"]
         else:
             text = link.call("read", code=code, revision=revision)["text"]
-        data = text.encode()
-        check_text(data)
-        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
-            snapshot = Path(tmp) / "handoff"
-            snapshot.write_bytes(data)
-            snapshot.chmod(0o444)
-            require(isolated("text", snapshot, {}) == {"files": 1, "sha256": sha(data)})
-        print("Checks passed. Untrusted project reference", json.dumps(text), flush=True)
+        data = scan_checkpoint(text)
         label = (
             "Replace the shared Herdr handoff"
             if publishing
@@ -473,7 +478,7 @@ class Queue:
         args = [
             "/usr/sbin/runuser",
             "-u",
-            "ai",
+            self.vm.account(self.tool) if self.herdr and self.herdr.local else "ai",
             "--",
             "/usr/bin/python3",
             "-I",

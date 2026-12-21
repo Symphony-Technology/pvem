@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /usr/bin/python3 -IB "$(dirname "$0")/pvem_herdr_ui.py" --pane

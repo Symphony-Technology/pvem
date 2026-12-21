@@ -75,7 +75,7 @@ exec /usr/bin/install "$@"
     def test_single_package(self):
         control = (self.control / "control").read_text()
         self.assertIn("Package: pve-maint\n", control)
-        self.assertIn("Version: 2.18.0\n", control)
+        self.assertIn("Version: 2.19.0\n", control)
         self.assertIn("Conflicts: pvem-workspaces, pvem-vm-chat\n", control)
         self.assertNotIn("Replaces:", control)
         self.assertIn("openssh-server", control)
@@ -191,7 +191,9 @@ assert len(gates.parse(Path(sys.argv[2]).read_bytes())) == 5
                 self.assertEqual(run(wrapper, name, *args),
                                  ["-I", "-B", "/usr/lib/pve-maint/pvem_herdr_ui.py", *args])
         self.assertEqual(run(wrapper, "help", "herdr"), (ROOT / "docs/HERDR.md").read_text().splitlines())
-        self.assertTrue(os.access(self.lib/"pve-maint"/"pvem-herdr-pane",os.X_OK))
+        self.assertFalse((self.lib / "pve-maint/pvem-herdr-pane").exists())
+        for guest in ("pvem-herdr", "pvem-herdr-prepare", "pvem-herdr-provider"):
+            self.assertEqual((self.root/"usr/share/pve-maint/ai/vm"/guest).read_bytes(), (ROOT/"ai/vm"/guest).read_bytes())
         self.assertEqual(run(wrapper, "ai-exchange", "list"),
                          ["-I", "-B", "/usr/lib/pve-maint/pvem_exchange.py", "list"])
         self.assertEqual(run(wrapper, "help", "ai-exchange"), (ROOT / "docs/EXCHANGE.md").read_text().splitlines())

@@ -1,0 +1,74 @@
+#!/usr/bin/python3 -IB
+"""Guest-only Herdr controller. All panes and the server run as the sandbox user."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path("/opt/pvem-herdr")
+TOOLS = (ROOT / "providers").read_text().splitlines()
+CMD = [str(ROOT / "herdr"), "--session", "pvem"]
+
+
+def api(*args):
+    raw = subprocess.check_output([*CMD, *args], timeout=8)
+    return json.loads(raw)["result"]
+
+
+def pane():
+    tool = os.environ.get("PVEM_PROVIDER")
+    if tool in TOOLS:
+        rc = subprocess.call(
+            ["/usr/bin/sudo", "-n", "-H", "-u", "pvem-" + tool, "--", str(ROOT / "provider")]
+        )
+        if rc:
+            input("Provider stopped. Press Return to close the tab.")
+        sys.exit(rc)
+    print("PVEM sandbox · " + (ROOT / "project").read_text().strip())
+    print("Ctrl-b then 2 or 3 selects an agent. Ctrl-b then 1 returns here.")
+    print("Ctrl-] opens private PVEM review. Ctrl-b then q returns to the operator.")
+    print("Agents share /home/ai/work. Save a checkpoint before leaving.")
+    while True:
+        input("Press Return to keep this control tab open. ")
+
+
+def start():
+    os.environ["SHELL"] = str(ROOT / "console")
+    current = json.loads(subprocess.check_output([CMD[0], "session", "list", "--json"], timeout=8))[
+        "sessions"
+    ]
+    if not any(s["name"] == "pvem" and s["running"] for s in current):
+        server = subprocess.Popen(
+            [*CMD, "server"],
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(100):
+            if server.poll() is not None:
+                sys.exit("Herdr stopped during guest startup.")
+            try:
+                subprocess.check_output([*CMD, "workspace", "list"], stderr=subprocess.DEVNULL, timeout=8)
+                break
+            except subprocess.CalledProcessError:
+                time.sleep(0.05)
+        else:
+            sys.exit("Herdr did not start in the sandbox.")
+        first = api("workspace", "create", "--label", "PVEM", "--focus")
+        api("tab", "rename", first["tab"]["tab_id"], "PVEM")
+        for tool in TOOLS:
+            api("tab", "create", "--label", tool, "--env", "PVEM_PROVIDER=" + tool, "--focus")
+    os.execv(CMD[0], CMD)
+
+
+if os.getuid() == 0 or not TOOLS or not set(TOOLS) <= {"claude", "codex"}:
+    sys.exit("Invalid PVEM sandbox.")
+os.chdir("/home/ai/work")
+if sys.argv[1:] == ["--start"]:
+    start()
+else:
+    pane()

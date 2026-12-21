@@ -184,7 +184,7 @@ The update delivers the files across the cluster. Opt in only on the chosen
 worker. If a standalone preview is installed, stop for migration review before
 updating. Its packages conflict with the bundled files.
 
-**PVEM 2.18.0.** Run `pvem pair` at the private worker console. Choose
+**PVEM 2.19.0.** Run `pvem pair` at the private worker console. Choose
 **1** to pair with a Crescendo Core or resume a request, **2** for direct
 Mac pairing, **3** for Core status or **4** to revoke the Core pairing.
 
@@ -498,20 +498,19 @@ See **SECRETS.md** for where secrets belong and the `pvem secret-*` targets.
 
 ## AI sandbox (`pvem ai`)
 
-Run **`pvem ai`** or **`pvem herdr`** on the PVEM operator host. This opens
-the [Linux Herdr console](docs/HERDR.md). Launch Claude Code, Codex or both,
-resume work and manage shared project memory directly on PVEM. First use
-offers a verified installation of Herdr. No Mac is required.
+Run **`pvem ai`** or **`pvem herdr`** from the PVEM operator terminal.
+The [Herdr console](docs/HERDR.md) runs inside a single disposable VM
+with Claude Code, Codex or both. No Mac is required.
 
 ```sh
 pvem ai both --project homelab
 ```
 
-Each provider runs in a separate disposable VM using its own configured
-sign-in. Two concurrent agents need two available slots across the selected
-nodes. See `pvem ai-hosts`, `pvem ai-login` and `pvem help herdr`.
-Use Ctrl-b then 1 to return to PVEM's control tab. Detaching keeps the VMs
-running. Exit each agent to clean up its sandbox.
+Choose one enrolled node with a free slot and the selected sign-ins.
+The agents share a work directory and have separate private homes.
+PVEM keeps encrypted project checkpoints on the operator host. Review and
+approve a saved revision to inject it into the new VM. Ctrl-b then q
+returns to the host prompt to reconnect or destroy the sandbox.
 
 ### Reviewed sandbox requests
 

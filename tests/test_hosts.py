@@ -133,7 +133,7 @@ class Hosts(unittest.TestCase):
     def test_concurrent_refresh_skips_changed_credentials(self):
         vm = ai.SessionVM(self.env, "test")
         vm.vmid = 212
-        vm.vault_hash = "a"*64
+        vm.vault_hash["codex"] = "a"*64
         self.env.gexec = Mock(side_effect=[(0, "b"*64 + "  .codex/auth.json",""),(0,"test","")])
         self.env.run = Mock(return_value=SimpleNamespace(returncode=75))
         self.assertFalse(vm.save_login("codex"))
