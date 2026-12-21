@@ -184,7 +184,7 @@ The update delivers the files across the cluster. Opt in only on the chosen
 worker. If a standalone preview is installed, stop for migration review before
 updating. Its packages conflict with the bundled files.
 
-**PVEM 2.17.0.** Run `pvem pair` at the private worker console. Choose
+**PVEM 2.17.1.** Run `pvem pair` at the private worker console. Choose
 **1** to pair with a Crescendo Core or resume a request, **2** for direct
 Mac pairing, **3** for Core status or **4** to revoke the Core pairing.
 

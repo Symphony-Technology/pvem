@@ -1,4 +1,4 @@
-# PVEM 2.17.0
+# PVEM 2.17.1
 
 ## AI sandbox sessions
 
@@ -6,13 +6,12 @@ Run `pvem ai-login` for guided Claude or Codex sign-in. Use `--dry-run` to
 preview or `--apply` to skip the initial confirmation. Existing sign-ins
 remain in place.
 
-During a chat, press Ctrl-] to review file transfers, image builds and
-project handoffs. Each step needs approval. Before testing, follow
-`pvem help ai-exchange` to prepare private directories and ClamAV, then
-run `pvem ai-exchange check`. If checks fail, fix the scanner and retry.
-The update starts no transfer, build or context sharing. For shared
-summaries, launch both tabs from Herdr Context 1.1 on your Mac. Link
-only a trusted operator host. Lock the vault to disconnect all tabs.
+Package setup creates missing private exchange directories. Existing
+files and permissions stay intact. On the operator host, install clamav
+and clamav-freshclam, wait for signatures, then run `pvem ai-exchange check`.
+Use `pvem ai-exchange setup` to recreate missing directories. See
+`pvem help ai-exchange` for troubleshooting. Ctrl-] opens the review queue.
+No transfer, build or Herdr link starts automatically.
 
 ## Optional maintenance checks
 

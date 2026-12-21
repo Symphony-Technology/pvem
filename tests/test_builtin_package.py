@@ -75,10 +75,11 @@ exec /usr/bin/install "$@"
     def test_single_package(self):
         control = (self.control / "control").read_text()
         self.assertIn("Package: pve-maint\n", control)
-        self.assertIn("Version: 2.17.0\n", control)
+        self.assertIn("Version: 2.17.1\n", control)
         self.assertIn("Conflicts: pvem-workspaces, pvem-vm-chat\n", control)
         self.assertNotIn("Replaces:", control)
         self.assertIn("openssh-server", control)
+        self.assertIn("/usr/lib/pve-maint/pvem_exchange.py setup", (self.control / "postinst").read_text())
         self.assertEqual(list(self.root.rglob("*.deb")), [])
         self.assertEqual({p.name for p in self.control.iterdir()},
                          {"control", "conffiles", "md5sums", "postinst", "prerm"})

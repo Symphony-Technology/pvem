@@ -169,6 +169,8 @@ set -e
 if [ "$1" = configure ]; then
   /usr/bin/python3 -I -B /usr/lib/pvem-workspaces/crescendo/site_operator.py
   install -d -m 0700 /etc/pve-maint/agent.d /var/lib/pve-maint /var/lib/pve-maint/agent /var/log/pve-maint
+  /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_exchange.py setup ||
+    echo "Optional sandbox exchange setup failed. Run pvem ai-exchange check before use." >&2
   [ -e /etc/pve-maint/agent.d/MANIFEST.sha256 ] || install -m 0600 /dev/null /etc/pve-maint/agent.d/MANIFEST.sha256
   systemd-sysusers /usr/lib/sysusers.d/pvem-workspaces.conf /usr/lib/sysusers.d/pvem-vm-chat.conf /usr/lib/sysusers.d/pvem-logs.conf
   systemctl daemon-reload || true

@@ -384,6 +384,87 @@ class Exchange(unittest.TestCase):
 REAL_AV = worker.antivirus
 
 
+class HostSetup(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux" and os.getuid() == 0, "root-owned Linux checkout")
+    def test_setup_creates_only_missing_directories_and_refuses_links(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT)))
+        root = base / "exchange"
+        self.enterContext(patch.object(ex, "ROOT", root))
+        self.enterContext(redirect_stdout(io.StringIO()))
+        with patch.object(ex.os, "access", return_value=False):
+            with self.assertRaises(ex.HostIssue) as failure:
+                ex.check_host()
+            self.assertIn("pvem ai-exchange setup", str(failure.exception))
+            self.assertIn("apt install clamav clamav-freshclam", str(failure.exception))
+        self.assertFalse(root.exists())
+        ex.manage("setup", None)
+        self.assertEqual({i.name for i in root.iterdir()}, set(ex.FOLDERS))
+        for path in (root, *root.iterdir()):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+        sample = root / "inbox" / "preserve"
+        sample.write_bytes(b"existing")
+        (root / "memory").rmdir()
+        ex.manage("setup", None)
+        self.assertTrue((root / "memory").is_dir())
+        self.assertEqual(sample.read_bytes(), b"existing")
+        (root / "memory").chmod(0o755)
+        with self.assertRaisesRegex(ex.HostIssue, "0700"):
+            ex.manage("setup", None)
+        self.assertEqual((root / "memory").stat().st_mode & 0o777, 0o755)
+        (root / "memory").rmdir()
+        (root / "memory").symlink_to(base)
+        with self.assertRaisesRegex(ex.HostIssue, "Unsafe directory"):
+            ex.manage("setup", None)
+        with (
+            patch.object(ex, "ROOT", root / "memory" / "redirect"),
+            self.assertRaisesRegex(ex.HostIssue, "Unsafe directory"),
+        ):
+            ex.manage("setup", None)
+        self.assertFalse((base / "redirect").exists())
+
+    def test_probe_errors_are_specific_and_never_relay_worker_output(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(ex, "ROOT", root))
+        self.enterContext(patch.object(ex, "CATALOG", root / "catalog"))
+        self.enterContext(patch.object(ex, "folders"))
+        self.enterContext(patch.object(ex.os, "access", return_value=True))
+        self.enterContext(patch.object(Path, "is_dir", return_value=True))
+        out = self.enterContext(redirect_stdout(io.StringIO()))
+        run = self.enterContext(patch.object(ex.subprocess, "run"))
+        for rc, raw, reason in (
+            (1, b"database\n", "clamav-freshclam"),
+            (1, b"timeout\n", "timed out"),
+            (1, b"detected\n", "flagged"),
+            (1, b"scanner\n", "incomplete"),
+            (226, b"private worker output", "exit 226"),
+            (0, b'{"files":1,"sha256":"mismatch"}', "SHA-256"),
+        ):
+            run.return_value = subprocess.CompletedProcess([], rc, stdout=raw)
+            with self.assertRaisesRegex(ex.HostIssue, reason) as fail:
+                ex.check_host()
+            self.assertNotIn("private worker output", str(fail.exception))
+            self.assertNotIn("ready", out.getvalue())
+            self.assertFalse(list(root.iterdir()))
+        report = {"files": 1, "sha256": ex.sha(b"PVEM scanner readiness probe\n")}
+        run.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(report).encode())
+        ex.check_host()
+        self.assertIn("scanner ready", out.getvalue())
+
+    def test_scanner_failure_classes(self):
+        with patch.object(worker.subprocess, "run") as cmd:
+            for rc, msg, reason in [
+                (2, b"Can't open database in /var/lib/clamav", "database"),
+                (2, b"invalid option", "scanner"),
+                (1, b"", "detected"),
+            ]:
+                cmd.return_value = subprocess.CompletedProcess([], rc, b"", msg)
+                with self.assertRaisesRegex(worker.ScanFailure, reason):
+                    worker.antivirus(Path("/unused"), 1)
+            cmd.side_effect = subprocess.TimeoutExpired("clamscan", 780)
+            with self.assertRaisesRegex(worker.ScanFailure, "timeout"):
+                worker.antivirus(Path("/unused"), 1)
+
+
 class ReviewBoundary(unittest.TestCase):
     def test_operator_must_supply_current_code(self):
         with (

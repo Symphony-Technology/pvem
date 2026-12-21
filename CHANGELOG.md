@@ -1,5 +1,13 @@
 # Changelog
 
+## PVEM 2.17.1
+
+- Create missing private sandbox exchange directories during package
+  configuration or with `pvem ai-exchange setup`. Preserve existing data.
+- Report missing prerequisites, unsafe permissions, isolated worker
+  failures and ClamAV errors in `pvem ai-exchange check`. See
+  [operator setup](docs/EXCHANGE.md#prepare-the-operator-host).
+
 ## PVEM 2.17.0
 
 - Added interactive `pvem ai-login` with a provider picker, `--dry-run`,
