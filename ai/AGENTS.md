@@ -60,8 +60,13 @@ Work with files in `~/work`.
 
 ## Herdr project handoff
 
-Only when this briefing identifies a Herdr session, call `herdr_status` at the start
-and before a handoff. If pending, tell the operator to check the host code with
+Only when this briefing identifies a Herdr session, call `herdr_status` at startup,
+before a handoff and when resuming work. Each provider has its own disposable VM.
+For coordination, record who owns each task, avoid duplicating the other agent's work,
+and check for a new revision before editing the summary. When waiting for an agreed
+checkpoint, call `herdr_wait` once with the current revision. Only metadata arrives.
+If unchanged, continue independent work or report what is outstanding. Never loop.
+Native PVEM sessions link automatically. Only if pending, tell the operator to check the host code with
 Ctrl-] and link this tab in Context Vault. Never ask them to paste a code.
 When linked, report the project and writer. For an unseen nonempty revision,
 queue `herdr_request` with action `recall`, that revision and a short `why`.

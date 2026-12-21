@@ -16,7 +16,7 @@ import sys
 import tempfile
 import termios
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 if __name__ == "__main__":
@@ -246,12 +246,34 @@ class Queue:
         self.herdr = herdr
         self.jobs = {}
 
+    def notify(self):
+        if self.herdr and self.herdr.local and self.herdr.notify:
+            self.herdr.notify(
+                sum(j["state"] == "pending" and j["expires"] > time.monotonic() for j in self.jobs.values())
+            )
+
+    def expire(self):
+        changed = False
+        now = time.monotonic()
+        for job in self.jobs.values():
+            if job["state"] == "pending" and job["expires"] <= now:
+                job["state"] = "expired"
+                job["args"].pop("summary", None)
+                changed = True
+        if changed:
+            self.notify()
+
     def submit(self, name, args):
         ops.validate(name, args)
+        self.expire()
         if name.startswith("herdr_"):
             require(self.herdr is not None)
             if name == "herdr_status":
                 return self.herdr.call()
+            if name == "herdr_wait":
+                status = self.herdr.call()
+                require(status["state"] == "linked")
+                return dict(status, changed=status["revision"] != args["revision"])
             if name == "herdr_read":
                 job = self.jobs[args["request"]]
                 require(job["kind"] == "herdr_request" and job["state"] == "completed")
@@ -259,10 +281,6 @@ class Queue:
                 return self.herdr.consume(args["request"])
         if name == "image_catalog":
             return {k: v["kind"] for k, v in catalog().items()}
-        for job in self.jobs.values():
-            if job["state"] == "pending" and job["expires"] <= time.monotonic():
-                job["state"] = "expired"
-                job["args"].pop("summary", None)
         if name == "request_status":
             job = self.jobs[args["request"]]
             return dict(request=args["request"], state=job["state"], **job.get("receipt", {}))
@@ -291,6 +309,7 @@ class Queue:
             "binding": binding,
         }
         print(f"\r\nPVEM queued {name} {ticket}. Operator: Ctrl-] to review.\r", flush=True)
+        self.notify()
         return {"request": ticket, "state": "pending", "expires_in": TTL}
 
     def live(self, job):
@@ -307,6 +326,12 @@ class Queue:
     def show_link(self):
         try:
             status = self.herdr.call()
+            if self.herdr.local:
+                print(
+                    f"PVEM Herdr · {self.herdr.project} · {self.tool} · last writer {status['writer']} · {status['revision']}",
+                    flush=True,
+                )
+                return
             print(
                 f"Herdr · {self.herdr.project} · {self.tool} · {status['state']} · {status['code']}",
                 flush=True,
@@ -314,9 +339,16 @@ class Queue:
             if status["state"] == "pending":
                 print("Match this code in Context Vault and choose Review connection.", flush=True)
         except (OSError, ValueError, KeyError, TypeError):
+            if self.herdr.local:
+                print(
+                    "Host project memory unavailable. Check pvem ai-exchange check and systemd-creds.",
+                    flush=True,
+                )
+                return
             print("Herdr unavailable. Unlock Context Vault and press Ctrl-] to reconnect.", flush=True)
 
     def review(self):
+        self.expire()
         print("\033[0m\033[2J\033[HPrivate PVEM review     Ctrl-] opens this queue", flush=True)
         if self.herdr:
             self.show_link()
@@ -370,7 +402,8 @@ class Queue:
                 flush=True,
             )
             secure_dir(ROOT)
-            with directory_lock(ROOT):
+            local = job["kind"] == "herdr_request" and self.herdr.local
+            with nullcontext() if local else directory_lock(ROOT):
                 if job["kind"] == "herdr_request":
                     receipt = self.handoff(ticket, job, ask)
                 elif job["kind"] == "image_request":
@@ -387,6 +420,7 @@ class Queue:
         finally:
             args.pop("summary", None)
             self.bridge.log(dict(entry, decision=job["state"], step=step, receipt=job.get("receipt")))
+            self.notify()
 
     def handoff(self, ticket, job, ask):
         link = self.herdr
@@ -565,10 +599,10 @@ class Queue:
 
 
 @contextmanager
-def directory_lock(root):
+def directory_lock(root, *, wait=False):
     fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
     finally:
         os.close(fd)

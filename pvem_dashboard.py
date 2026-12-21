@@ -502,7 +502,7 @@ class Dashboard:
         self.put(y+2, 2, f"Agent {status}   ·   pvem ai codex NODE={name}", "sub")
         if y+3 < self.h-3 and isinstance(setup, dict):
             self.put(y+3, 2, setup.get("note", ""), "bad" if status in ("failed","blocked") else "sub")
-        self.put(self.h-3, 2, "Enter Codex   c Claude   l Sign in   s Status", "title")
+        self.put(self.h-3, 2, "Enter Herdr   b Both   c Claude   x Codex   l Sign in   s Status", "title")
 
     def draw(self):
         self.h, self.w = self.win.getmaxyx()
@@ -608,7 +608,7 @@ class Dashboard:
             elif self.tab == 4 and key == "?":
                 return ("guide", "ai-hosts")
             elif rows:
-                if self.tab == 4 and key in ("\n", "\r", curses.KEY_ENTER, "c", "l", "s", "v", "e"):
+                if self.tab == 4 and key in ("\n", "\r", curses.KEY_ENTER, "c", "x", "b", "l", "s", "v", "e"):
                     return ("sandbox", (key, rows[pos]))
                 if key in ("[", "]") and self.tab in (1, 2, 3):
                     starts = [i for i, row in enumerate(rows) if not i or row.group != rows[i-1].group]
@@ -744,6 +744,8 @@ class Dashboard:
                 self.shell.run_target("ai-setup", params)
             elif key == "s":
                 self.shell.run_target("ai-status", params)
+            elif key in ("\n", "\r", curses.KEY_ENTER):
+                self.shell.run_target("ai", {})
             elif (state != "ready" and not (key == "v" and state == "unverified")) or len(busy) >= conf["max_sessions"]:
                 print(f"{name} is {state if state != 'ready' else 'full'}. Check pvem ai-hosts.")
             elif key == "l":
@@ -752,8 +754,8 @@ class Dashboard:
                 if self.shell.confirm(f"Verify the image in a temporary VM on {name}?"):
                     self.shell.run_target("ai-verify", params)
             else:
-                tool = "claude" if key == "c" else "codex"
-                if self.shell.confirm(f"Start {tool} in a temporary VM on {name}?"):
+                tool = {"c": "claude", "x": "codex", "b": "both"}[key]
+                if self.shell.confirm(f"Start {tool} in Herdr on {name}?"):
                     self.shell.run_target("ai", dict(params, TOOL=tool))
         elif action == "node":
             cli.page("\n".join(clean(line) for _, line in item.details()) + "\n\n" +

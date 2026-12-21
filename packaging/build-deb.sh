@@ -27,7 +27,9 @@ install -d -m 0755 "$R/DEBIAN" "$R/usr/lib/pve-maint" "$R/usr/sbin" "$R/usr/lib/
   "$R/usr/share/pve-maint/targets.d" "$R/usr/share/pve-maint/checks.d" "$R/usr/share/pve-maint/agent.d.examples" \
   "$R/usr/share/doc/pve-maint" "$R/etc/pve-maint"
 install -m 0644 "$SRC/pvem_provision.py" "$SRC/pvem_drafts.py" "$SRC/pvem_artifacts.py" "$R/usr/lib/pve-maint/"
-install -m 0644 "$SRC"/{pvem_exchange,pvem_image_worker,pvem_herdr}.py "$R/usr/lib/pve-maint/"
+install -m 0644 "$SRC"/{pvem_exchange,pvem_image_worker,pvem_herdr,pvem_herdr_ui}.py "$R/usr/lib/pve-maint/"
+install -m 0755 "$SRC/pvem-herdr-pane" "$R/usr/lib/pve-maint/"
+install -m 0644 "$SRC/docs/HERDR.md" "$R/usr/share/doc/pve-maint/"
 install -m 0644 "$SRC/docs/EXCHANGE.md" "$R/usr/share/doc/pve-maint/"
 install -m 0644 "$SRC/crescendo/provision_job.py" "$L/crescendo/"
 install -m 0644 "$SRC/ansible/guest-configure.yml" "$L/ansible/"
@@ -66,18 +68,20 @@ cat > "$R/usr/sbin/pvem" <<'PVEM'
 #   pvem <target> [P=v ...]   run a target (same as make <target> in the source tree)
 #   pvem doc|search|params|topics|sections|ui ...   docs and the shell
 #   pvem help <target>        same as: pvem doc <target>
-#   pvem ai [claude|codex]   the AI chat in a throw-away sandbox VM (same as: pvem ai TOOL=...)
+#   pvem ai | pvem herdr     Herdr operator console for sandbox sessions
 #   pvem policy [show|check|edit [--node]]   feature policies (AI sandbox permission mode, tools)
 CLI="/usr/lib/pve-maint/pvem_cli.py"
 case "${1-}" in
   "") if [ -t 0 ] && [ -t 1 ]; then exec /usr/bin/python3 -I -B "$CLI" ui; fi ;;
   dashboard|shell|ui|doc|docs|search|params|topics|sections) exec /usr/bin/python3 -I -B "$CLI" "$@" ;;
   maintenance-check) exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pve_maint.py "$@" ;;
+  ai|herdr) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_herdr_ui.py "$@" ;;
   ai-login) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_ai.py login "$@" ;;
   ai-exchange) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_exchange.py "$@" ;;
   ai-herdr) shift; tool=$1; shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_ai.py session "$tool" --herdr "$@" ;;
   provision) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_provision.py "$@" ;;
   help)
+    if [ "${2-}" = herdr ]; then exec /bin/cat /usr/share/doc/pve-maint/HERDR.md; fi
     if [ "${2-}" = ai-exchange ]; then exec /bin/cat /usr/share/doc/pve-maint/EXCHANGE.md; fi
     if [ "${2-}" = maintenance ] && [ "${3-}" = review ]; then exec /bin/cat /usr/share/doc/pve-maint/MAINTENANCE-REVIEW.md; fi
     if [ "${2-}" = maintenance ]; then exec /bin/cat /usr/share/doc/pve-maint/MAINTENANCE.md; fi
@@ -94,6 +98,9 @@ case "${1-}" in
       features|enable|disable|setup|connections|pair|crescendo) exec /bin/cat /usr/share/doc/pve-maint/built-in.md ;;
       "") cat <<'HELP'
 AI sandbox
+  pvem ai | pvem herdr           Open the Herdr workspace on this host
+  pvem ai both --project NAME    Start Claude Code and Codex in separate VMs
+  pvem help herdr                Install, resume, review and manage shared memory
   pvem ai-login [claude|codex]   Sign in interactively (--dry-run to preview, -y or --apply to confirm)
   pvem help ai-exchange          Review sandbox files, image builds and project notes
 Maintenance
@@ -134,7 +141,6 @@ HELP
   chat|context|review) exec /usr/bin/pvem-workspaces "$@" ;;
   policy) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_policy.py "$@" ;;
   ai-key) set -- "$@" PVEM_KEY_PROMPT=1 ;;
-  ai) case "${2-}" in claude|codex) tool=$2; shift 2; set -- ai "TOOL=$tool" "$@" ;; esac ;;
 esac
 if ! command -v make >/dev/null 2>&1; then
   echo "pvem: GNU make is not installed on $(hostname)." >&2

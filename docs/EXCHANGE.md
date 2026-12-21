@@ -131,7 +131,15 @@ each. No URLs, package scripts, Dockerfiles or agent-supplied commands.
 No image is booted, tagged in a registry, imported into the cluster or used
 to replace the active sandbox template. Saving never overwrites a file.
 
-## Direct Herdr sessions
+## Native PVEM Herdr sessions
+
+Use `pvem ai` on the operator host. Choose 3 to launch both agents or run
+`pvem ai both --project homelab`. The project is linked automatically.
+Approve each save and recall from its own tab with Ctrl-]. Use the control
+tab for resume, memory and pending approvals. See [Herdr setup](HERDR.md)
+or run `pvem help herdr`. This path requires no Mac or SSH forwarding.
+
+## Optional Mac Herdr sessions
 
 Use Herdr Context 1.1 on the Mac and a PVEM package with `ai-herdr` on the
 trusted operator host. Set up the scanner above and sign in once per provider

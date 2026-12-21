@@ -504,7 +504,7 @@ def placement_probe(conf, tool):
     return credential_mode(conf, tool, "key" in found, "login" in found)
 
 
-def session_options(tool):
+def session_options(tool, reserved_node=None):
     available, skipped = [], []
     try:
         resources = pm.pvesh_json("/cluster/resources")
@@ -520,7 +520,7 @@ def session_options(tool):
                 continue
             slots = range(c["first_slot"], c["first_slot"] + c["max_sessions"])
             used = sum(bool(vm_conf_path(v) or (hosts.ROOT / f"firewall/{v}.fw").exists()) for v in slots)
-            used = max(used, len(busy))
+            used = max(used, len(busy)) + int(name == reserved_node)
             if used >= c["max_sessions"]:
                 skipped.append((name, "no free slots"))
                 continue
@@ -528,7 +528,10 @@ def session_options(tool):
             if stores and not storage:
                 skipped.append((name, "template storage missing"))
                 continue
-            score, stats, reason = hosts.placement(c, used, nodes.get(name, {}), storage)
+            metrics = dict(nodes.get(name, {}))
+            if name == reserved_node and metrics.get("mem") is not None:
+                metrics["mem"] += c["memory"] * 1024**2
+            score, stats, reason = hosts.placement(c, used, metrics, storage)
             if reason:
                 skipped.append((name, reason))
                 continue
@@ -544,16 +547,18 @@ def session_options(tool):
     return sorted(available), skipped
 
 
-def choose_session_host(tool):
+def choose_session_host(tool, reserved_node=None):
     need_tty()
     say(f"Checking sandbox hosts for {tool} ...")
-    options, skipped = session_options(tool)
+    options, skipped = session_options(tool, reserved_node)
     for index, (_, name, detail) in enumerate(options, 1):
         mark = S.green("  recommended") if index == 1 else ""
         say(f"  {index}  {name}{mark}\n     {detail}")
     for name, reason in skipped:
         say(S.dim(f"  -  {name}  {reason}"))
     if not options:
+        if reserved_node:
+            raise pm.Abort("Both agents need two free slots across the selected hosts. Check pvem ai-hosts and pvem help herdr.")
         raise pm.Abort("no available sandbox hosts. Check pvem ai-hosts and pvem ai-setup")
     say(S.dim("Prefers stored sign-ins or keys, then lower slot, CPU and memory use."))
     while True:
@@ -1419,8 +1424,12 @@ class EscapeFilter:
     BAD = re.compile(rb"\x1b\](?:52|50|1337)[;:].*?(?:\x07|\x1b\\)|\x1b[P_^X].*?\x1b\\", re.S)
     START = re.compile(rb"\x1b(?:\](?:52|50|1337)[;:]|[P_^X])")
 
-    def __init__(self) -> None:
+    def __init__(self, *, herdr=False) -> None:
         self.held = b""
+        if herdr:
+            # Only PVEM may send terminal metadata to the host workspace.
+            self.BAD = re.compile(rb"\x1b\].*?(?:\x07|\x1b\\)|\x1b[P_^X].*?\x1b\\", re.S)
+            self.START = re.compile(rb"\x1b[\]P_^X]")
 
     def feed(self, data: bytes) -> bytes:
         data = self.BAD.sub(b"", self.held + data)
@@ -1449,13 +1458,15 @@ def passthrough(argv: list[str], bridge: subprocess.Popen | None, approver: Appr
     old = termios.tcgetattr(0)
     resized = [True]
     prev = signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
-    pending, filt = b"", EscapeFilter()
+    pending, filt = b"", EscapeFilter(herdr=bool(approver and approver.exchange and approver.exchange.herdr))
     sources = [0, fd] + ([bridge.stdout] if bridge else [])
     try:
         tty.setraw(0)
         while True:
             if approver and approver.handoff:
                 approver.check_context()
+            if approver and approver.exchange:
+                approver.exchange.expire()
             if resized[0]:
                 resized[0] = False
                 fcntl.ioctl(fd, termios.TIOCSWINSZ, winsize(0))

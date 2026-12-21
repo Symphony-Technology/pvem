@@ -323,8 +323,8 @@ ai-hosts: ## list each sandbox host, storage, template readiness and session cap
 ai-host: ## register a host or set its concurrent session limit (NODE= VMID= STORAGE= LIMIT=)
 > $(call need,NODE)
 > @$(AI) host --node $(NODE) $(if $(VMID),--vmid $(VMID)) $(if $(STORAGE),--storage $(STORAGE)) $(if $(LIMIT),--limit $(LIMIT)) $(if $(filter 1,$(APPLY)),--apply)
-ai: ## recommend a sandbox host or use NODE= for a temporary Claude or Codex VM (MODE=manual|bypass within pvem policy)
-> @$(AI) session $(or $(TOOL),claude) $(if $(NODE),--node $(NODE)) $(if $(MODE),--mode $(MODE))
+ai: ## open the PVEM Herdr workspace for Claude, Codex or both in separate sandbox VMs
+> @python3 -I -B $(dir $(PVEM_AI))pvem_herdr_ui.py $(TOOL) $(if $(NODE),--node $(NODE)) $(if $(MODE),--mode $(MODE))
 ai-status: ## the sandbox: image and versions, running sessions, stored sign-ins/keys, available updates with changelogs
 > @$(AI) status $(if $(NODE),--node $(NODE))
 ai-image: ## build or rebuild the sandbox image (NODE= VMID=; defaults pve-dev1 / 191), then verify it in a throw-away VM

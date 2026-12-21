@@ -75,7 +75,7 @@ exec /usr/bin/install "$@"
     def test_single_package(self):
         control = (self.control / "control").read_text()
         self.assertIn("Package: pve-maint\n", control)
-        self.assertIn("Version: 2.17.1\n", control)
+        self.assertIn("Version: 2.18.0\n", control)
         self.assertIn("Conflicts: pvem-workspaces, pvem-vm-chat\n", control)
         self.assertNotIn("Replaces:", control)
         self.assertIn("openssh-server", control)
@@ -186,12 +186,18 @@ assert len(gates.parse(Path(sys.argv[2]).read_bytes())) == 5
             return proc.stdout.splitlines()
 
         wrapper = self.root / "usr/sbin/pvem"
+        for name in ("ai", "herdr"):
+            for args in ([], ["both", "--project", "demo"], ["TOOL=codex", "NODE=prod"]):
+                self.assertEqual(run(wrapper, name, *args),
+                                 ["-I", "-B", "/usr/lib/pve-maint/pvem_herdr_ui.py", *args])
+        self.assertEqual(run(wrapper, "help", "herdr"), (ROOT / "docs/HERDR.md").read_text().splitlines())
+        self.assertTrue(os.access(self.lib/"pve-maint"/"pvem-herdr-pane",os.X_OK))
         self.assertEqual(run(wrapper, "ai-exchange", "list"),
                          ["-I", "-B", "/usr/lib/pve-maint/pvem_exchange.py", "list"])
         self.assertEqual(run(wrapper, "help", "ai-exchange"), (ROOT / "docs/EXCHANGE.md").read_text().splitlines())
         self.assertEqual(run(wrapper, "ai-herdr", "codex", "sample", "a"*32),
                          ["-I", "-B", "/usr/lib/pve-maint/pvem_ai.py", "session", "codex", "--herdr", "sample", "a"*32])
-        for module in ("pvem_exchange.py", "pvem_image_worker.py", "pvem_herdr.py"):
+        for module in ("pvem_exchange.py", "pvem_image_worker.py", "pvem_herdr.py", "pvem_herdr_ui.py"):
             self.assertEqual((self.lib/"pve-maint"/module).read_bytes(), (ROOT/module).read_bytes())
         for args in ([], ["claude", "--dry-run"], ["codex", "--node", "prod", "--apply"],
                      ["TOOL=claude", "-y"], ["TOOL=codex", "NODE=dev", "APPLY=0"]):
