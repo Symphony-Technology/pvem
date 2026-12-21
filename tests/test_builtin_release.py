@@ -24,7 +24,7 @@ class BuiltinRelease(unittest.TestCase):
     def test_release_matches_updater_and_signed_checks(self):
         with patch.object(pvem_update, "git", side_effect=self.show):
             version, notes = pvem_update.release(ROOT, "a" * 40)
-        self.assertEqual(version, "2.17.0")
+        self.assertEqual(version, "2.17.1")
         self.assertEqual({b.pm.VERSION, pvem_cli.VERSION}, {version})
         for detail in ("maintenance.yml", "pvem maintenance-check", "pvem help maintenance"):
             self.assertIn(detail, notes)
@@ -72,7 +72,7 @@ class BuiltinRelease(unittest.TestCase):
             b.main()
             self.assertIn("Preview complete", output.getvalue())
             guard.assert_called_once_with(False)
-            check.assert_called_once_with(info, "edge", "2.17.0")
+            check.assert_called_once_with(info, "edge", "2.17.1")
             checkout.return_value = "b" * 40
             with self.assertRaisesRegex(b.pm.Abort, "exact reviewed checkout"):
                 b.main()
@@ -89,7 +89,7 @@ class BuiltinRelease(unittest.TestCase):
         checkout = Path(self.enterContext(tempfile.TemporaryDirectory()))
         base, target = "a" * 40, "b" * 40
         nodes = {"worker": ("2.14.0", base, []), "legacy": ("2.12.0", base, []),
-                 "current": ("2.17.0", target, [])}
+                 "current": ("2.17.1", target, [])}
 
         def git(folder, command, *args):
             if command == "show":
@@ -106,8 +106,8 @@ class BuiltinRelease(unittest.TestCase):
               patch.object(output, "isatty", return_value=True), patch("builtins.input", return_value="update"),
               patch.object(subprocess, "run") as launch):
             pvem_update.update(checkout, preview=False)
-        self.assertIn("2.14.0 (aaaaaaaaaaaa) -> 2.17.0", output.getvalue())
-        self.assertEqual([c.args for c in inspect.call_args_list], [("2.17.0",), ("2.17.0",)])
+        self.assertIn("2.14.0 (aaaaaaaaaaaa) -> 2.17.1", output.getvalue())
+        self.assertEqual([c.args for c in inspect.call_args_list], [("2.17.1",), ("2.17.1",)])
         repo.assert_any_call(checkout, "merge-base", "--is-ancestor", base, target)
         repo.assert_any_call(checkout, "checkout", "--detach", target)
         launch.assert_called_once_with(

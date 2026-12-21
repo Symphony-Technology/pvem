@@ -29,6 +29,7 @@ from crescendo import context as ctx
 from crescendo.context import require
 
 ROOT = Path("/var/lib/pve-maint/exchange")
+FOLDERS = ("inbox", "outbox", "library", "images", "memory")
 CATALOG = Path("/etc/pve-maint/exchange.json")
 LIMIT = 256 * 1024
 TTL = 1800
@@ -67,11 +68,42 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def secure_dir(path):
-    for item in (*path.parents, path):
-        st = item.lstat()
-        require(stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022)
-    require(stat.S_IMODE(st.st_mode) == 0o700)
+class HostIssue(ValueError):
+    """Only fixed operator guidance and host-controlled paths may reach the console."""
+
+
+def secure_dir(path, *, create=False):
+    for item in (*reversed(path.parents), path):
+        try:
+            if create and item == path:
+                try:
+                    item.mkdir(mode=0o700)
+                except FileExistsError:
+                    pass  # Inspect the existing entry without chmod, chown or following links.
+            st = item.lstat()
+        except FileNotFoundError:
+            hint = (
+                "Run pvem ai-exchange setup."
+                if item == ROOT or item.parent == ROOT
+                else "Check the PVEM installation."
+            )
+            raise HostIssue(f"Missing directory {item}. {hint}") from None
+        except OSError as exc:
+            raise HostIssue(f"Cannot access directory {item} ({exc.strerror}).") from None
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
+            raise HostIssue(
+                f"Unsafe directory {item}. Require root ownership, no symlinks and no group or other writes."
+            )
+    if stat.S_IMODE(st.st_mode) != 0o700:
+        raise HostIssue(
+            f"Incorrect permissions on {path}. Expected mode 0700, found {stat.S_IMODE(st.st_mode):04o}."
+        )
+
+
+def folders(*, create=False):
+    secure_dir(ROOT, create=create)
+    for name in FOLDERS:
+        secure_dir(ROOT / name, create=create)
 
 
 def catalog():
@@ -142,6 +174,20 @@ def isolated(action, source, plan, output=None):
         check=False,
     )
     if proc.returncode:
+        if action == "text":
+            # Only interpret known worker markers. Never echo untrusted scanner output.
+            hints = {
+                b"database": "ClamAV could not load current official signatures. Check journalctl -u clamav-freshclam -n 30 and database permissions.",
+                b"scanner": "ClamAV failed or returned an incomplete scan. Check clamscan --version and journalctl -u clamav-freshclam -n 30.",
+                b"detected": "ClamAV flagged the scan input. Release blocked.",
+                b"timeout": "ClamAV timed out. Check available memory and scanner health.",
+            }
+            hint = hints.get((proc.stdout or b"").strip())
+            if hint:
+                raise HostIssue(hint)
+            raise HostIssue(
+                f"Isolated scanner worker failed (exit {proc.returncode}). Check systemd and journalctl -b -n 50."
+            )
         raise ValueError("isolated worker failed")
     if output is None:
         report = ctx.decode(proc.stdout)
@@ -534,24 +580,62 @@ def memory_key(project):
     return f"context-{uid}-{project}"
 
 
-def manage(action, project):
-    secure_dir(ROOT)
-    folder = ROOT / "memory"
-    secure_dir(folder)
-    if action == "check":
-        for name in ("inbox", "outbox", "images", "library"):
-            secure_dir(ROOT / name)
+def check_host():
+    issues = []
+    try:
+        folders()
+    except HostIssue as exc:
+        issues.append(str(exc))
+    if not os.access("/usr/bin/clamscan", os.X_OK):
+        issues.append(
+            "Missing executable /usr/bin/clamscan. Run apt install clamav clamav-freshclam and wait for the initial database download."
+        )
+    if not os.access("/usr/bin/systemd-run", os.X_OK) or not Path("/run/systemd/system").is_dir():
+        issues.append(
+            "A running systemd system manager and /usr/bin/systemd-run are required on the operator host."
+        )
+    if issues:
+        raise HostIssue("\n".join(issues))
+    try:
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             path = Path(tmp) / "probe"
             path.write_bytes(b"PVEM scanner readiness probe\n")
             path.chmod(0o444)
             require(isolated("text", path, {}) == {"sha256": worker.digest(path), "files": 1})
-        print("Host folders and isolated text scanner ready.")
-        if CATALOG.exists():
-            print(
-                len(catalog()), "image catalog entries. VM builds also require python3-guestfs and a kernel."
-            )
+    except HostIssue:
+        raise
+    except subprocess.TimeoutExpired:
+        raise HostIssue("The isolated scanner worker timed out.") from None
+    except OSError as exc:
+        raise HostIssue(
+            f"Cannot stage or run the scanner probe ({exc.strerror}). Check space and permissions on {ROOT}."
+        ) from None
+    except (ValueError, KeyError, TypeError):
+        raise HostIssue(
+            "Invalid scanner probe report. Expected one clean file with the original SHA-256."
+        ) from None
+    print("Host folders and isolated text scanner ready.")
+    if CATALOG.exists() or CATALOG.is_symlink():
+        try:
+            count = len(catalog())
+        except (OSError, ValueError, TypeError, KeyError):
+            raise HostIssue(
+                f"Invalid or unsafe image catalog {CATALOG}. See pvem help ai-exchange."
+            ) from None
+        print(count, "image catalog entries. VM builds also require python3-guestfs and a kernel.")
+
+
+def manage(action, project):
+    if action == "setup":
+        folders(create=True)
+        print("Exchange directories ready. Run pvem ai-exchange check to verify ClamAV.")
         return
+    if action == "check":
+        check_host()
+        return
+    secure_dir(ROOT)
+    folder = ROOT / "memory"
+    secure_dir(folder)
     if action == "list":
         prefix = memory_key("probe").removesuffix("probe")
         for item in sorted(folder.glob(prefix + "*.cred")):
@@ -604,14 +688,17 @@ def main():
         prog="pvem ai-exchange", description="Manage approved sandbox handoffs on this host."
     )
     actions = parser.add_subparsers(dest="action", required=True)
-    for name in ("check", "list", "forget", "import", "export"):
+    for name in ("setup", "check", "list", "forget", "import", "export"):
         sub = actions.add_parser(name)
-        if name not in ("check", "list"):
+        if name not in ("setup", "check", "list"):
             sub.add_argument("project")
     args = parser.parse_args()
     try:
-        require(os.geteuid() == 0)
+        if os.geteuid() != 0:
+            raise HostIssue("Run pvem ai-exchange as root on the operator host.")
         manage(args.action, getattr(args, "project", None))
+    except HostIssue as exc:
+        sys.exit(f"Exchange unavailable. {exc}")
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, KeyboardInterrupt):
         sys.exit("Exchange unavailable. Check host setup, permissions, scanner, project and destination.")
 

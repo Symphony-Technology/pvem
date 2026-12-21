@@ -28,15 +28,33 @@ Use a trusted Proxmox operator host with systemd. Install `clamav` and
 need `python3-guestfs`, the libguestfs appliance dependencies and a readable
 kernel for an unprivileged appliance. Plan free space on both the exchange
 volume and the worker's temporary volume for copies, unpacking and scanning.
-Create private directories as root once.
+PVEM 2.17.1 creates the private exchange directories during package setup.
+As root, run the following on the operator host. Skip the installation
+command if ClamAV and its updater are already installed.
 
 ```sh
-cd /var/lib/pve-maint
-install -d -m 0700 exchange
-cd exchange
-install -d -m 0700 inbox outbox library images memory
+apt install clamav clamav-freshclam
+pvem ai-exchange setup
 pvem ai-exchange check
 ```
+
+`setup` only creates missing directories. It preserves files and refuses
+symlinks, wrong ownership and unsafe permissions. Each exchange directory
+must be root-owned with mode 0700. Inspect any path reported by the check
+before changing its permissions. Do not recursively change the parent tree.
+For 2.17.0, use these commands in place of `pvem ai-exchange setup` on a
+fresh installation with no existing exchange directory.
+
+```sh
+cd /var/lib/pve-maint && mkdir -m 0700 exchange &&
+  cd exchange && mkdir -m 0700 inbox outbox library images memory
+```
+
+Wait for the first official signature download. Check the updater with
+`systemctl status clamav-freshclam` and `journalctl -u clamav-freshclam -n 30`
+if the scanner reports a database failure. Stale signatures (over three
+days), an incomplete report or a failed worker block exchange. Retry
+`pvem ai-exchange check` after fixing the reported prerequisite.
 
 The check runs a synthetic text scan through the isolated worker. It does
 not build a VM or verify a bootloader. Test with disposable data first.

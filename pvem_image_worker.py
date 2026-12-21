@@ -268,6 +268,10 @@ def scan_oci(path, plan, work, folder):
     return scan_layer(work / "4", plan, folder, "base") + scan_layer(work / "5", plan, folder, "added")
 
 
+class ScanFailure(ValueError):
+    """A fixed reason code for the host readiness check."""
+
+
 def antivirus(folder, count):
     argv = [
         "/usr/bin/clamscan",
@@ -281,21 +285,31 @@ def antivirus(folder, count):
         "--max-scansize=512M",
         str(folder),
     ]
-    scan = subprocess.run(
-        argv,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=780,
-        check=False,
-        env={"LANG": "C", "PATH": "/usr/bin:/bin"},
-    )
-    require(scan.returncode == 0 and not scan.stderr and count > 0)
-    require(re.findall(rb"(?m)^Scanned files: (\d+)$", scan.stdout) == [str(count).encode()])
-    require(
-        b"Infected files: 0\n" in scan.stdout
-        and b"ERROR" not in scan.stdout
-        and b"WARNING" not in scan.stdout
-    )
+    try:
+        scan = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=780,
+            check=False,
+            env={"LANG": "C", "PATH": "/usr/bin:/bin"},
+        )
+    except subprocess.TimeoutExpired:
+        raise ScanFailure("timeout") from None
+    except OSError:
+        raise ScanFailure("scanner") from None
+    if scan.returncode == 1:
+        raise ScanFailure("detected")
+    if scan.returncode or scan.stderr or b"ERROR" in scan.stdout or b"WARNING" in scan.stdout:
+        if re.search(rb"database|\.cvd|\.cld|/var/lib/clamav|signatures", scan.stderr + scan.stdout, re.IGNORECASE):
+            raise ScanFailure("database")
+        raise ScanFailure("scanner")
+    if (
+        count <= 0
+        or re.findall(rb"(?m)^Scanned files: (\d+)$", scan.stdout) != [str(count).encode()]
+        or b"Infected files: 0\n" not in scan.stdout
+    ):
+        raise ScanFailure("scanner")
 
 
 def inspect(source, plan, work):
@@ -325,4 +339,8 @@ if __name__ == "__main__":
             assemble(INPUT, plan, sys.stdout.buffer, Path(temp))
         else:
             require((action == "scan" and plan) or (action == "text" and not plan))
-            print(json.dumps(inspect(INPUT, plan, Path(temp))))
+            try:
+                print(json.dumps(inspect(INPUT, plan, Path(temp))))
+            except ScanFailure as exc:
+                print(str(exc))
+                sys.exit(1)
