@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+case "$(id -un)" in
+  pvem-claude) tool=claude ;;
+  pvem-codex) tool=codex ;;
+  *) exit 2 ;;
+esac
+export HOME=/home/pvem-$tool PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8
+export SHELL=/bin/bash
+. /etc/profile.d/pvem-ai.sh
+umask 007
+cd /home/ai/work
+if [ -r "$HOME/.pvem-key" ]; then
+  key=$(cat "$HOME/.pvem-key")
+  rm -f "$HOME/.pvem-key"
+  if [ "$tool" = claude ]; then export ANTHROPIC_API_KEY="$key"; else export OPENAI_API_KEY="$key"; fi
+  unset key
+fi
+exec "$tool"

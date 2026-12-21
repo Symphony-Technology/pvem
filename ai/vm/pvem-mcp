@@ -6,9 +6,10 @@ Every call is relayed to the operator's 'pvem ai' session through the request qu
 process never touches the cluster itself. pvem_run waits for the human operator's decision.
 """
 from pathlib import Path
-import json, os, re, secrets, sys, time
+import json, os, pwd, re, secrets, sys, time
 
-Q = "/var/lib/pvem-ai"
+USER = pwd.getpwuid(os.getuid()).pw_name
+Q = "/run/pvem-herdr/" + USER[5:] if USER in ("pvem-claude", "pvem-codex") else "/var/lib/pvem-ai"
 ALIVE = os.path.join(Q, "bridge.alive")
 CATALOG = "/usr/local/share/pvem/targets.txt"
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -94,7 +95,8 @@ def relay(req: dict, timeout: int) -> dict:
     if len(payload) > 16384:
         return {"decision": "rejected", "note": "Request too large for the PVEM bridge. Shorten it."}
     tmp = os.path.join(Q, "requests", f".{rid}.tmp")
-    with open(tmp, "wb") as f:
+    with open(tmp, "xb") as f:
+        os.fchmod(f.fileno(), 0o640)
         f.write(payload)
     os.replace(tmp, os.path.join(Q, "requests", f"{rid}.json"))
     res_path = os.path.join(Q, "results", f"{rid}.json")

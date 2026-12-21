@@ -1,0 +1,31 @@
+# Run once via the guest agent, before any agent or credential enters this clone.
+set -eu
+command -v visudo >/dev/null && test -x /usr/bin/sudo || {
+  echo 'Guest needs sudo. Rebuild the sandbox template with pvem ai-image.' >&2
+  exit 1
+}
+dir=/opt/pvem-herdr
+groupadd --system pvemwork
+usermod -aG pvemwork ai
+chgrp pvemwork /home/ai /home/ai/work
+chmod 0710 /home/ai
+chmod 2770 /home/ai/work
+install -d -m 2770 -o root -g pvemwork /home/ai/work/exchange
+install -d -m 0700 -o ai -g ai /home/ai/.config/herdr
+install -d -m 0755 "$dir" /run/pvem-herdr
+for tool in "$@"; do
+  case "$tool" in claude|codex) ;; *) exit 2 ;; esac
+  user=pvem-$tool
+  useradd -m -U -G pvemwork -s /bin/bash "$user"
+  chmod 0700 "/home/$user"
+  ln -s /home/ai/work "/home/$user/work"
+  usermod -aG "$user" pvembridge
+  q=/run/pvem-herdr/$tool
+  install -d -m 2750 -o pvembridge -g "$user" "$q"
+  install -d -m 2770 -o pvembridge -g "$user" "$q/requests" "$q/results"
+  # No arbitrary command or root target. Only Herdr's UID can launch a provider.
+  printf 'ai ALL=(%s) NOPASSWD: %s/provider ""\n' "$user" "$dir" >> "$dir/sudoers"
+  echo "$tool" >> "$dir/providers"
+done
+visudo -cf "$dir/sudoers"
+install -m 0440 "$dir/sudoers" /etc/sudoers.d/pvem-herdr

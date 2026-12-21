@@ -15,13 +15,6 @@ import pvem_herdr_ui as h
 
 
 class Console(unittest.TestCase):
-    def test_missing_launcher_stops_before_server_start(self):
-        with (
-            patch.object(h, "PANE", self.home / "missing"),
-            self.assertRaisesRegex(h.ai.pm.Abort, "pane launcher"),
-        ):
-            h.Workspace.open()
-
     def test_herdr_filters_guest_terminal_metadata_and_keeps_color(self):
         stream = h.ai.EscapeFilter(herdr=True)
         self.assertEqual(stream.feed(b"safe\x1b]0;title"), b"safe")
@@ -32,9 +25,7 @@ class Console(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.output = self.enterContext(redirect_stdout(io.StringIO()))
-        self.app = h.Workspace(self.home, "pvem-aaaaaaaaaaaa")
-        self.app.api = Mock(return_value={"tabs": []})
-        self.session = self.enterContext(patch.object(h.ai, "cmd_session"))
+        self.app = h.Workspace("alpha")
 
     def test_verified_install_tamper_and_decline(self):
         source = self.home / "source"
@@ -51,11 +42,7 @@ class Console(unittest.TestCase):
                 side_effect=lambda path, **kwargs: path.mkdir(exist_ok=True),
             )
         )
-        self.enterContext(
-            patch.object(
-                h.ctx, "protected_bytes", side_effect=lambda p, n: p.read_bytes()
-            )
-        )
+        self.enterContext(patch.object(h.ctx, "protected_bytes", side_effect=lambda p, n: p.read_bytes()))
         self.assertFalse(h.install(source, preview=True))
         self.assertFalse(binary.exists())
         with (
@@ -69,7 +56,7 @@ class Console(unittest.TestCase):
         self.assertFalse(binary.exists())
         source.write_bytes(b"synthetic")
         self.assertTrue(h.install(source, yes=True))
-        self.assertEqual(binary.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(binary.stat().st_mode & 0o777, 0o600)
         binary.write_bytes(b"modified")
         with self.assertRaises(h.ai.pm.Abort):
             h.install()
@@ -80,77 +67,157 @@ class Console(unittest.TestCase):
         with (
             patch.object(h.os, "geteuid", return_value=0),
             patch.object(h.ai, "need_tty"),
-            patch.object(h, "install", return_value=True),
             patch.object(h.ex, "folders"),
-            patch.object(h.Workspace, "open") as workspace,
-            patch.object(h.subprocess, "call", return_value=0),
+            patch("builtins.input", return_value="3"),
+            patch.object(h, "launch", return_value=0) as launch,
         ):
             self.assertEqual(h.main([]), 0)
-            workspace.return_value.start.assert_not_called()
+            launch.assert_called_once_with("both", None, None, None)
             h.main(["TOOL=codex", "PROJECT=alpha", "NODE=dev", "MODE=manual"])
-            workspace.return_value.start.assert_called_once_with(
-                "codex", "alpha", "dev", "manual"
-            )
+            launch.assert_called_with("codex", "alpha", "dev", "manual")
             with self.assertRaises(h.ai.pm.Abort):
                 h.main(["both", "--project", "../invalid"])
 
-    def test_plan_checks_both_policies_and_preserves_slots(self):
+    def test_one_node_requires_both_credentials(self):
         with (
-            patch.object(
-                h.ai, "choose_session_host", side_effect=["dev", "prod"]
-            ) as choose,
+            patch.object(h.ai, "choose_session_host", return_value="dev") as choose,
             patch.object(h.ai, "load_conf", return_value={}),
-            patch.object(h.ai, "session_policy") as policy,
-            patch.object(
-                h.ai, "placement_probe", side_effect=["subscription", "sign-in needed"]
-            ),
+            patch.object(h.ai, "placement_probe", side_effect=["subscription", "sign-in needed"]),
+            patch.object(h.ai, "cmd_session") as session,
         ):
-            with self.assertRaisesRegex(h.ai.pm.Abort, "ai-login codex"):
-                self.app.start("both", "alpha")
-            choose.assert_called_with("codex", "dev")
-            self.assertEqual(policy.call_count, 2)
-        self.app.api.assert_not_called()
-        self.session.assert_not_called()
+            with self.assertRaisesRegex(h.ai.pm.Abort, "ai-login codex --node dev"):
+                h.launch("both", "alpha", None, None)
+            choose.assert_called_once_with("both")
+            session.assert_not_called()
 
-    def test_two_isolated_pane_launches_and_ticket_consumption(self):
-        with patch.object(
-            h, "plan", return_value=[("claude", "dev"), ("codex", "prod")]
+    def session(self, action="both", deny=False, broken=False):
+        env = Mock()
+        env.node.name = "dev"
+        env.cluster.local = "pve"
+        self.enterContext(patch.object(h.ai, "Env", return_value=env))
+        self.enterContext(patch.object(h.ai, "need_tty"))
+        policy = self.enterContext(patch.object(h.ai, "session_policy", return_value=("manual", "", [])))
+        if deny:
+            policy.side_effect = [("manual", "", []), h.ai.pm.Abort("codex blocked")]
+        cls = self.enterContext(patch.object(h.ai, "SessionVM"))
+        vm = cls.return_value
+        vm.vmid = 212
+        vm.created = True
+        vm.save_login.side_effect = [OSError(), True]
+        vm.harvest.return_value = ""
+        start = self.enterContext(patch.object(h.ai, "start_bridge"))
+        start.return_value.poll.return_value = None
+        self.enterContext(patch.object(h.ai, "updates_banner", return_value=""))
+        self.enterContext(patch.object(h.ai.cli, "default_makefile", return_value=ROOT / "Makefile"))
+        prep = self.enterContext(patch.object(self.app, "prepare"))
+        self.enterContext(patch.object(h.ai, "passthrough", return_value=0))
+        self.enterContext(patch("builtins.input", side_effect=["r", ""]))
+        if broken:
+            prep.side_effect = h.ai.pm.Abort("checksum mismatch")
+
+        def launch():
+            return h.ai.cmd_session(dict(h.ai.DEFAULTS), action, workspace=self.app)
+
+        if deny or broken:
+            with self.assertRaises(h.ai.pm.Abort):
+                launch()
+            start.assert_not_called()
+            if deny:
+                cls.assert_not_called()
+            else:
+                vm.close.assert_called_once()
+                vm.inject.assert_not_called()
+            return
+        self.assertEqual(launch(), 0)
+        cls.assert_called_once()
+        vm.open.assert_called_once()
+        vm.close.assert_called_once()
+        prep.assert_called_once()
+        start.assert_called_once()
+        self.assertEqual(env.ssh_vm.call_args.args[4], "herdr")
+        tools = h.ai.TOOLS if action == "both" else (action,)
+        self.assertEqual(vm.guest_tools, tools)
+        self.assertEqual([c.args[1] for c in policy.call_args_list], list(tools))
+        for method in (vm.inject, vm.save_login):
+            self.assertEqual([c.args[0] for c in method.call_args_list], list(tools))
+        vm.harvest.assert_called_once()
+
+    def test_one_vm_one_bridge_both_agents_and_reattach(self):
+        self.session()
+
+    def test_claude_only(self):
+        self.session("claude")
+
+    def test_codex_only(self):
+        self.session("codex")
+
+    def test_refusal_precedes_clone(self):
+        self.session(deny=True)
+
+    def test_setup_failure_destroys_single_clone(self):
+        self.session(broken=True)
+
+    def test_guest_digest_rechecked_before_transfer(self):
+        vm = Mock()
+        vm.env.gmust.return_value = "x86_64"
+        with (
+            patch.object(h.ctx, "protected_bytes", return_value=b"wrong"),
+            self.assertRaisesRegex(h.ai.pm.Abort, "checksum"),
         ):
-            self.app.start("both", "alpha")
-        tabs = [c.args for c in self.app.api.call_args_list if c.args[1] == "create"]
-        self.assertEqual(len(tabs), 2)
-        for i, tab in enumerate(tabs):
-            self.assertEqual(tab[:3], ("tab", "create", "--label"))
-            ticket = tab[tab.index("--env") + 1].split("=")[1]
-            self.assertRegex(ticket, "^[a-f0-9]{24}$")
-            with (
-                patch.dict(h.os.environ, HERDR_TAB_ID="w1:t1", HERDR_SOCKET="never"),
-                patch.object(
-                    h.ctx,
-                    "protected",
-                    side_effect=lambda p: h.ctx.decode(p.read_bytes()),
-                ),
-                patch.object(h.handoffs, "operator", return_value=10),
-                patch.object(h.ai, "load_conf", side_effect=lambda n: {"node": n}),
-            ):
-                self.app.agent(ticket)
-                self.assertNotIn("HERDR_SOCKET", os.environ)
-                self.assertNotIn("PVEM_HERDR_SESSION", os.environ)
-                with self.assertRaises(FileNotFoundError):
-                    self.app.agent(ticket)
-            link = self.session.call_args.kwargs["herdr"]
-            self.assertEqual(link.project, "alpha")
-            self.assertEqual(link.tool, ("claude", "codex")[i])
-            self.assertEqual(self.session.call_args.args[0]["node"], ("dev", "prod")[i])
-        self.assertEqual(self.session.call_count, 2)
+            self.app.prepare(vm, Mock())
+        vm.env.ssh_vm.assert_not_called()
+        vm.env.push.assert_not_called()
 
-    def test_review_only_focuses_live_tab(self):
-        self.app.api.return_value = {
-            "tabs": [
-                {"label": "PVEM"},
-                {"label": "codex/test · 1 pending", "tab_id": "w1:t2"},
-            ]
-        }
-        self.app.resume(review=True)
-        self.app.api.assert_called_with("tab", "focus", "w1:t2")
-        self.session.assert_not_called()
+    def test_mcp_dispatch_requires_a_selected_provider(self):
+        operator = h.ai.Approver(ROOT / "Makefile", "test")
+        operator.log = Mock()
+        operator.exchange = self.app
+        queue = Mock(tool="claude")
+        queue.submit.return_value = {"revision": "empty"}
+        self.app.queues = {"claude": queue}
+        request = {"kind": "operation", "target": "herdr_status", "args": {}}
+        for provider in (None, "codex", "unknown", []):
+            self.assertEqual(operator.handle(dict(request, provider=provider))["decision"], "error")
+        queue.submit.assert_not_called()
+        self.assertEqual(operator.handle(dict(request, provider="claude"))["decision"], "answered")
+        queue.submit.assert_called_once_with("herdr_status", {})
+
+    def test_review_selects_one_queue_on_host(self):
+        self.app.queues = {t: Mock(jobs={"a": {"state": "pending"}}) for t in h.ai.TOOLS}
+        with patch("builtins.input", return_value="2"):
+            self.app.review()
+        self.app.queues["codex"].review.assert_called_once()
+        self.app.queues["claude"].review.assert_not_called()
+
+    def test_restore_checks_scan_approval_and_revision(self):
+        vm, approver, link = Mock(), Mock(), Mock()
+        link.path = self.home / "test"
+        link.call.return_value = {"project": "alpha", "revision": "old", "writer": "codex", "text": "test"}
+        self.app.queues = {"claude": Mock(herdr=link), "codex": Mock()}
+        with (
+            patch.object(h.ex, "approve", side_effect=[False, True, True, False, True, True]),
+            patch.object(h.ex, "scan_checkpoint", side_effect=[ValueError(), b"test", b"test"]),
+        ):
+            for _ in range(3):
+                self.app.restore(vm, approver)
+            link.snapshot.return_value = {"revision": "changed"}
+            with self.assertRaises(ValueError):
+                self.app.restore(vm, approver)
+        vm.env.push.assert_not_called()
+
+    def test_credential_revisions_do_not_collide(self):
+        env = Mock(conf=dict(h.ai.DEFAULTS, auth_claude="subscription", auth_codex="subscription"))
+        vm = h.ai.SessionVM(env, "test")
+        vm.guest_tools = h.ai.TOOLS
+        env.must.side_effect = ["a" * 64, "b" * 64]
+        for t in vm.guest_tools:
+            env.run.return_value.returncode = 0
+            env.run.return_value.stdout = h.json.dumps({"out-data": "c" * 64 + "  " + h.ai.LOGIN_FILES[t][0]})
+            vm.inject(t, None)
+            self.assertIn("pvem-" + t, env.run.call_args.args[0])
+        self.assertEqual(vm.vault_hash, {"claude": "a" * 64, "codex": "b" * 64})
+        self.assertEqual(set(vm.cred_hash), {".claude/.credentials.json", ".codex/auth.json"})
+
+
+if __name__ == "__main__":
+    unittest.main()

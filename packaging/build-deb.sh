@@ -28,7 +28,6 @@ install -d -m 0755 "$R/DEBIAN" "$R/usr/lib/pve-maint" "$R/usr/sbin" "$R/usr/lib/
   "$R/usr/share/doc/pve-maint" "$R/etc/pve-maint"
 install -m 0644 "$SRC/pvem_provision.py" "$SRC/pvem_drafts.py" "$SRC/pvem_artifacts.py" "$R/usr/lib/pve-maint/"
 install -m 0644 "$SRC"/{pvem_exchange,pvem_image_worker,pvem_herdr,pvem_herdr_ui}.py "$R/usr/lib/pve-maint/"
-install -m 0755 "$SRC/pvem-herdr-pane" "$R/usr/lib/pve-maint/"
 install -m 0644 "$SRC/docs/HERDR.md" "$R/usr/share/doc/pve-maint/"
 install -m 0644 "$SRC/docs/EXCHANGE.md" "$R/usr/share/doc/pve-maint/"
 install -m 0644 "$SRC/crescendo/provision_job.py" "$L/crescendo/"
@@ -68,7 +67,7 @@ cat > "$R/usr/sbin/pvem" <<'PVEM'
 #   pvem <target> [P=v ...]   run a target (same as make <target> in the source tree)
 #   pvem doc|search|params|topics|sections|ui ...   docs and the shell
 #   pvem help <target>        same as: pvem doc <target>
-#   pvem ai | pvem herdr     Herdr operator console for sandbox sessions
+#   pvem ai | pvem herdr     Herdr and agents in one sandbox VM
 #   pvem policy [show|check|edit [--node]]   feature policies (AI sandbox permission mode, tools)
 CLI="/usr/lib/pve-maint/pvem_cli.py"
 case "${1-}" in
@@ -98,7 +97,7 @@ case "${1-}" in
       features|enable|disable|setup|connections|pair|crescendo) exec /bin/cat /usr/share/doc/pve-maint/built-in.md ;;
       "") cat <<'HELP'
 AI sandbox
-  pvem ai | pvem herdr           Open the Herdr workspace on this host
+  pvem ai | pvem herdr           Open Herdr in a disposable sandbox VM
   pvem ai both --project NAME    Start Claude Code and Codex in separate VMs
   pvem help herdr                Install, resume, review and manage shared memory
   pvem ai-login [claude|codex]   Sign in interactively (--dry-run to preview, -y or --apply to confirm)

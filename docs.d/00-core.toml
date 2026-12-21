@@ -705,9 +705,9 @@ notes = ["Check free memory before increasing the limit. Sign-in, verification a
 see_also = ["ai-hosts", "ai-image", "ai-login"]
 
 [targets.ai]
-details = "Open the Linux Herdr workspace on the PVEM operator host. Select Claude Code, Codex or both. The first launch offers to install a pinned Herdr build. Each agent runs in a separate disposable VM with its own sign-in. Choose hosts with available slots and RAM. Use Ctrl-b then 1 for PVEM controls and Ctrl-] in a chat to review requests. Approved summaries persist encrypted on the host for the same login and project. See pvem help herdr."
+details = "Run Herdr in one disposable sandbox VM with Claude Code, Codex or both. Select one node with a free slot and the required sign-ins. The agents have private homes and a shared working directory. Use Ctrl-] for host review. Approved summaries persist encrypted on PVEM and can be restored with approval. See pvem help herdr."
 examples = ["pvem ai", "pvem ai both --project homelab", "pvem ai codex NODE=pve-prod2", "/ai both"]
-notes = ["Needs an interactive terminal. Building the VM takes about half a minute.", "Reads follow auto_read. Automatic diagnostic commands require both local and jev approval. See ai-jev and the ai-sandbox topic.", "By default both tools ask before every file edit or command (managed settings the AI user cannot change); bypass and auto modes are disabled. pvem policy can allow or lock MODE=bypass; the pvem approval gate for cluster changes applies in every mode.", "MODE=bypass works only when pvem policy allows it, and a locked policy refuses any other MODE before a VM is created.", "Destructive targets, free-form commands (exec, guest-exec) and anything touching secrets are refused without asking you. Every request and decision is logged to /var/log/pve-maint/ai-requests.log.", "Terminal sequences that could reach beyond the screen (clipboard writes OSC 52, OSC 1337, DCS) are filtered out of the chat.", "Ctrl-C goes to the chat; leaving the chat (/exit, or Ctrl-D in Codex) ends the session."]
+notes = ["Needs an interactive terminal. Building the VM takes about half a minute.", "Reads follow auto_read. Automatic diagnostic commands require both local and jev approval. See ai-jev and the ai-sandbox topic.", "By default both tools ask before every file edit or command (managed settings the AI user cannot change); bypass and auto modes are disabled. pvem policy can allow or lock MODE=bypass; the pvem approval gate for cluster changes applies in every mode.", "MODE=bypass works only when pvem policy allows it, and a locked policy refuses any other MODE before a VM is created.", "Destructive targets, free-form commands (exec, guest-exec) and anything touching secrets are refused without asking you. Every request and decision is logged to /var/log/pve-maint/ai-requests.log.", "Terminal sequences that could reach beyond the screen (clipboard writes OSC 52, OSC 1337, DCS) are filtered out of the chat.", "Ctrl-b then q returns to the operator to reconnect or destroy the VM."]
 see_also = ["ai-status", "ai-login", "ai-image", "ai-sandbox"]
 
 [targets.ai-status]
@@ -800,8 +800,8 @@ see_also = ["policy", "policy-check"]
 [topics.ai-sandbox]
 title = "The AI sandbox: how it is built and why it is safe to use"
 body = """
-`pvem ai` opens Herdr on the operator host. Each provider tab connects only to its own
-chat in a disposable VM. Use `pvem herdr` for the same workspace or `pvem help herdr`
+`pvem ai` runs Herdr and the selected agents together in one disposable VM.
+Use `pvem herdr` for the same workspace or `pvem help herdr`
 for first-run setup, detach, resume and approved project memory.
 
 List hosts with `pvem ai-hosts`. Omit NODE on `pvem ai` for a live recommendation and a choice of hosts. To launch on another host, run `pvem ai-login codex --node pve-prod2` once, then `pvem ai codex NODE=pve-prod2`. Each vault is local to that host. Use separate Herdr tabs for simultaneous sessions. A refreshed sign-in is saved only if the stored copy is unchanged. If your provider invalidates a shared sign-in, sign in again when sessions have ended.
@@ -811,9 +811,10 @@ For automatic setup, preview `pvem ai-setup NODE=pve-prod2` and repeat with APPL
 For manual setup, preview `pvem ai-host NODE=pve-prod2 VMID=211 STORAGE=local-lvm LIMIT=2`, review the settings and repeat with APPLY=1. Preview `pvem ai-image NODE=pve-prod2` and repeat with APPLY=1. This builds and verifies the selected image. Use NODE on ai-login, ai-key, ai-logout, ai-verify, ai-status, ai-shell and ai-cleanup to target the same host.
 
 The VM. A linked clone of the sandbox image (`pvem ai-image`, a PVE template, default VM 191
-on pve-dev1). It is created when you start the chat and destroyed when you leave it. The AI
-runs as user `ai`: no password, no sudo. The chat key's SSH forced command starts the tool
-and nothing else; root inside is reached only from the host through the QEMU guest agent.
+on pve-dev1). It is created when you start the chat and destroyed when you leave it. Herdr runs
+as the guest user ai. A restricted guest sudo rule runs only the fixed provider launcher
+without arguments under the selected unprivileged accounts. The agents have no sudo rights.
+The chat key runs a forced command. PVEM manages the VM via the QEMU guest agent.
 
 What it can reach. Inside the VM, nftables lets only the proxy reach the internet. The AI
 user's proxy port allows only the AI providers (Anthropic, Claude, OpenAI, ChatGPT); root's

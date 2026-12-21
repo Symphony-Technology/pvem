@@ -135,8 +135,10 @@ to replace the active sandbox template. Saving never overwrites a file.
 
 Use `pvem ai` on the operator host. Choose 3 to launch both agents or run
 `pvem ai both --project homelab`. The project is linked automatically.
-Approve each save and recall from its own tab with Ctrl-]. Use the control
-tab for resume, memory and pending approvals. See [Herdr setup](HERDR.md)
+Both tabs use one VM. Ctrl-] opens host review for pending requests from
+either agent. The selected agents share files in /home/ai/work. PVEM can
+scan and inject a saved summary into the next sandbox with fresh approval.
+See [Herdr setup](HERDR.md)
 or run `pvem help herdr`. This path requires no Mac or SSH forwarding.
 
 ## Optional Mac Herdr sessions

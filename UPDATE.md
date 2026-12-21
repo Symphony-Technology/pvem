@@ -1,16 +1,18 @@
-# PVEM 2.18.0
+# PVEM 2.19.0
 
-## Herdr on the operator host
+## Herdr inside the sandbox
 
-`pvem ai` and `pvem herdr` open the same Linux workspace. First use offers
-to install Herdr 0.9.5 from GitHub after checksum verification. See
-`pvem help herdr` for offline setup. The update starts no agent or download.
-Check `pvem ai-hosts` and use `pvem ai-login` where needed. Starting both
-requires two free slots. Detach keeps VMs running. Exit agents before updates.
+Close 2.18.0 Herdr workspaces and exit active agents before updating.
+Use `pvem ai both --project homelab` for one VM with Herdr and two agents.
+Both sign-ins must be ready on the same node. Check `pvem ai-hosts`.
+The guest needs sudo for a restricted switch between unprivileged accounts.
+Rebuild older templates missing sudo. The operator host only caches the
+pinned binary. Existing 2.18.0 checkpoints are compatible.
 
-Install clamav and clamav-freshclam and run `pvem ai-exchange check` before
-sharing. Use `pvem ai-exchange setup` for missing folders. Ctrl-] opens
-review in each tab. Approved checkpoints stay encrypted on this host.
+Run `pvem ai-exchange check` before restoring context. Verify the proposed
+summary and approve delivery to the selected agents. They share files in
+/home/ai/work. Ctrl-] opens host review. Ctrl-b then q returns to the
+operator prompt for reattachment or cleanup. See `pvem help herdr`.
 
 ## Optional maintenance checks
 

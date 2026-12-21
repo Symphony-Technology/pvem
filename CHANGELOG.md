@@ -1,5 +1,16 @@
 # Changelog
 
+## PVEM 2.19.0
+
+- Run [Herdr](docs/HERDR.md), Claude Code and Codex together in one
+  disposable sandbox. Both agents use a single slot on one enrolled node.
+  Each has a private home and MCP queue alongside a shared work directory.
+- Keep encrypted checkpoints on the operator host. Review and scan a saved
+  revision before injecting it into a fresh sandbox as read-only JSON.
+  Refresh each provider sign-in independently in its node's vault.
+- Cache the verified Herdr binary as data. Only the guest executes it.
+  Detach to reattach or end the VM from the connected PVEM terminal.
+
 ## PVEM 2.18.0
 
 - Open the [Linux Herdr workspace](docs/HERDR.md) with `pvem ai` or
