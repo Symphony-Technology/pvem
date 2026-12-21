@@ -30,7 +30,7 @@ import time
 import tomllib
 from pathlib import Path
 
-VERSION = "2.16.0"
+VERSION = "2.17.0"
 HERE = Path(__file__).resolve().parent
 INSTALLED_MK = Path("/usr/share/pve-maint/Makefile")
 
@@ -299,12 +299,16 @@ def param_summary(docs: Docs, name: str) -> str:
 
 def render_target(cat: Catalog, docs: Docs, t: Target, recipe: bool = True) -> str:
     d = docs.targets.get(t.name, {})
+    usage = usage_line(t)
     risk_info = "interactive confirmation or APPLY=1" if t.name == "ai-key" else RISKS[t.risk]
     if t.name == "update":
         risk_info = "requires interactive review"
+    elif t.name == "ai-login":
+        risk_info = "asks for confirmation unless you pass -y or --apply"
+        usage = "pvem ai-login [claude|codex] [--node HOST] [--dry-run | -y | --apply]"
     out = [f"{S.bold(S.cyan(t.name))} — {d.get('summary', t.summary)}",
            f"  {S.dim('section')} {t.section}   {S.dim('risk')} {S.risk(t.risk)} {risk_info}", "",
-           S.bold("Usage"), "  " + usage_line(t)]
+           S.bold("Usage"), "  " + usage]
     if d.get("details"):
         out += ["", S.bold("Description"), wrap(d["details"])]
     params = t.required + t.optional()
@@ -322,6 +326,10 @@ def render_target(cat: Catalog, docs: Docs, t: Target, recipe: bool = True) -> s
         out += ["", S.bold("Safety"), wrap(
             "On the original signing host, use root or an authorized login with sudo /usr/sbin/pvem update. "
             "Add APPLY=0 for a preview. Only type update after reviewing the exact commit.")]
+    elif t.name == "ai-login":
+        out += ["", S.bold("Safety"), wrap(
+            "Use --dry-run to preview without creating a VM. Without a terminal, the default is a preview. "
+            "-y, --yes and --apply skip the confirmation. Browser sign-in still requires a terminal.")]
     elif t.name == "ai-key":
         out += ["", S.bold("Safety"), wrap(
             "The pvem command asks for confirmation in a terminal. Use APPLY=0 to preview or NODE=host "
@@ -338,7 +346,7 @@ def render_target(cat: Catalog, docs: Docs, t: Target, recipe: bool = True) -> s
         out += ["", S.bold("Notes")] + [wrap("- " + n, 2) for n in d["notes"]]
     if d.get("see_also"):
         out += ["", S.bold("See also"), "  " + ", ".join(d["see_also"])]
-    if recipe:
+    if recipe and t.name != "ai-login":
         out += ["", S.bold("Runs") + S.dim("  (from " + t.source + ")")] + [S.dim("  " + r) for r in t.recipe]
     if not d:
         out += ["", S.dim("  (no extended docs yet: add [targets." + t.name + "] to a docs.d/*.toml file)")]
@@ -365,8 +373,9 @@ def render_param(cat: Catalog, docs: Docs, name: str) -> str:
 def render_index(cat: Catalog, docs: Docs) -> str:
     out = [S.bold(f"pvem {VERSION} — pve-maint command library"), "",
            wrap("Every maintenance task is a target: `pvem <target> [PARAM=value ...]`. Read-only targets run at "
-                "once. Targets that change something are a dry run unless APPLY=1 (destructive ones also need "
-                "YES=1). Run `pvem` for the dashboard or `pvem shell` for the prompt."), "",
+                "once. Most changes preview by default and need APPLY=1 to run. Destructive targets also need "
+                "YES=1. In a terminal, ai-login and ai-key ask for confirmation. "
+                "Run `pvem` for the dashboard or `pvem shell` for the prompt."), "",
            S.bold("Docs"),
            "  pvem doc <target>      full page for one target (parameters, examples, safety, what it runs)",
            "  pvem doc <PARAM>       one parameter, e.g. pvem doc NODES",

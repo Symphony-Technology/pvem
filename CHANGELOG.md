@@ -1,5 +1,17 @@
 # Changelog
 
+## PVEM 2.17.0
+
+- Added interactive `pvem ai-login` with a provider picker, `--dry-run`,
+  `-y` and `--apply`. Existing `TOOL=`, `NODE=` and `APPLY=` forms still work.
+- Added the [operator review queue](docs/EXCHANGE.md) for sandbox MCP
+  proposals. Press Ctrl-] to approve or deny individual steps for text
+  transfers, encrypted project memory and VM or OCI image builds.
+  Publication requires content checks and a successful malware scan.
+- Herdr Context 1.1 tabs can pass a reviewed summary between Claude Code
+  and Codex through MCP. Project scope, revision checks and one-time
+  reads protect handoffs across disposable sessions.
+
 ## PVEM 2.16.0
 
 - Added [optional checks](docs/MAINTENANCE.md) before and after package

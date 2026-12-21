@@ -502,7 +502,7 @@ class Dashboard:
         self.put(y+2, 2, f"Agent {status}   ·   pvem ai codex NODE={name}", "sub")
         if y+3 < self.h-3 and isinstance(setup, dict):
             self.put(y+3, 2, setup.get("note", ""), "bad" if status in ("failed","blocked") else "sub")
-        self.put(self.h-3, 2, "Enter Codex   c Claude   l Codex login   s Status", "title")
+        self.put(self.h-3, 2, "Enter Codex   c Claude   l Sign in   s Status", "title")
 
     def draw(self):
         self.h, self.w = self.win.getmaxyx()
@@ -669,6 +669,9 @@ class Dashboard:
     def tool(self, item):
         print(cli.S.bold(item.name), item.badge)
         print(cli.wrap(item.summary))
+        if item.name in ops.EXCHANGE:
+            print("Open a pvem ai chat and press Ctrl-] there to review requests. See pvem help ai-exchange.")
+            return
         print("Local operator bridge  ·  Ctrl-C cancels  ·  Enter skips optional fields")
         if item.name in ("run_command", "pvem_run"):
             print("This call is audited locally. Results are not sent to a chat.")
@@ -744,7 +747,7 @@ class Dashboard:
             elif (state != "ready" and not (key == "v" and state == "unverified")) or len(busy) >= conf["max_sessions"]:
                 print(f"{name} is {state if state != 'ready' else 'full'}. Check pvem ai-hosts.")
             elif key == "l":
-                self.shell.run_target("ai-login", dict(params, TOOL="codex"))
+                self.shell.run_target("ai-login", params)
             elif key == "v":
                 if self.shell.confirm(f"Verify the image in a temporary VM on {name}?"):
                     self.shell.run_target("ai-verify", params)

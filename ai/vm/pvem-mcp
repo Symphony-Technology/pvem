@@ -90,9 +90,12 @@ def relay(req: dict, timeout: int) -> dict:
         return {"decision": "unavailable", "note": "no operator session is connected"}
     rid = time.strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(4)
     req["id"] = rid
+    payload = json.dumps(req).encode()
+    if len(payload) > 16384:
+        return {"decision": "rejected", "note": "Request too large for the PVEM bridge. Shorten it."}
     tmp = os.path.join(Q, "requests", f".{rid}.tmp")
-    with open(tmp, "w") as f:
-        json.dump(req, f)
+    with open(tmp, "wb") as f:
+        f.write(payload)
     os.replace(tmp, os.path.join(Q, "requests", f"{rid}.json"))
     res_path = os.path.join(Q, "results", f"{rid}.json")
     end = time.time() + timeout

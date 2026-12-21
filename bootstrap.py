@@ -330,7 +330,7 @@ def main():
             for name in new_nodes:
                 record_setup(runner,cluster.nodes[name],revision)
     if not args.upgrade:
-        print("Check pvem ai-hosts. Sign in with pvem ai-login TOOL=codex NODE=<host> APPLY=1.")
+        print("Check pvem ai-hosts. Sign in with pvem ai-login codex --node <host>.")
 
 
 if __name__=="__main__":

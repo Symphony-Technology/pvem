@@ -137,6 +137,14 @@ class DashboardTests(unittest.TestCase):
         self.shell.execute.assert_not_called()
         self.assertEqual(self.select("5?", 18, 58), ("guide","ai-hosts"))
 
+    def test_login_preserves_host_and_allows_tool_choice(self):
+        target = self.shell.cat.targets["ai-login"]
+        self.assertEqual(target.risk, "change")
+        self.assertIn("TOOL", target.optional())
+        with patch.object(self.shell, "confirm", return_value=False):
+            self.view.perform(*self.select("5jl"))
+        self.shell.execute.assert_called_once_with(target, {"NODE": "prod"})
+
     def test_change_prompt(self):
         action, item = self.select("/agent-restart\r\r")
         self.assertEqual(item.badge, "change")

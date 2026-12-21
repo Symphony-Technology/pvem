@@ -47,7 +47,7 @@ PIPE_FILTERS = {"grep", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "colu
 # flags that turn a read-only program into a writer or executor
 BAD_FLAGS = {"find": ("-delete", "-exec", "-execdir", "-ok", "-fprint", "-fls"), "journalctl": ("--vacuum", "--rotate", "--flush"),
              "dmesg": ("-c", "-C", "--clear"), "sort": ("-o", "--output"), "ping": ("-f",), "ethtool": ("-s", "-K", "-E", "-e", "--change")}
-SECRET_PATH = re.compile(r"/etc/pve/priv|/etc/pve-maint/secrets|pve-maint/(?:provision|artifacts)|\bpvem\s+provision\b|\.cred\b|shadow|gshadow|/root/\.ssh|authorized_keys|id_(rsa|ed25519|ecdsa)"
+SECRET_PATH = re.compile(r"/etc/pve/priv|/etc/pve-maint/secrets|pve-maint/(?:provision|artifacts|exchange)|\bpvem\s+provision\b|\.cred\b|shadow|gshadow|/root/\.ssh|authorized_keys|id_(rsa|ed25519|ecdsa)"
                          r"|\.pem\b|\.key\b|token|passw|credentials|auth\.json|\.claude|\.codex|/etc/ssl/private|cipassword|apikey|api_key",
                          re.I)
 # a program in command position: line start or after ; | & ( ` $( , optionally behind wrappers / VAR=x

@@ -1,4 +1,18 @@
-# PVEM 2.16.0
+# PVEM 2.17.0
+
+## AI sandbox sessions
+
+Run `pvem ai-login` for guided Claude or Codex sign-in. Use `--dry-run` to
+preview or `--apply` to skip the initial confirmation. Existing sign-ins
+remain in place.
+
+During a chat, press Ctrl-] to review file transfers, image builds and
+project handoffs. Each step needs approval. Before testing, follow
+`pvem help ai-exchange` to prepare private directories and ClamAV, then
+run `pvem ai-exchange check`. If checks fail, fix the scanner and retry.
+The update starts no transfer, build or context sharing. For shared
+summaries, launch both tabs from Herdr Context 1.1 on your Mac. Link
+only a trusted operator host. Lock the vault to disconnect all tabs.
 
 ## Optional maintenance checks
 
@@ -52,23 +66,11 @@ See PROVISION.md and ROLLBACK.md for recovery.
 
 ## Retry an approved local setup
 
-PVEM 2.13.0 could report `local export failed` and `verification failed`
-after setup approval. Activation then stops the services and removes the
-enable marker. The approved contexts stay on disk. Exit status 1 alone
-cannot identify the cause. The 2.13.0 exporter ran local Proxmox commands
-with `pvem-reader` as its primary group, which could prevent access to
-cluster data. In 2.13.1 the root exporter uses the root primary group
-and publishes a private snapshot readable by `pvem-reader`.
-
-After updating, use the private worker console to run `pvem enable crescendo`.
-Review the saved source, address and port before confirming `ENABLE`.
-Do not reset the worker or delete keys. Check `pvem crescendo status` and
-`pvem connections` before pairing. Enabling can restore existing grants.
-
-If activation fails, `pvem crescendo logs` shows the export stage for
-recognized codes 20–29. The CLI reports snapshot validation separately.
-See section 6 of `pvem help crescendo` for the code list. Diagnostics
-exclude command output and guest details. Reader privileges are unchanged.
+For a 2.13.0 `local export failed` error, preserve approved contexts.
+After updating, run `pvem enable crescendo` on the private worker console,
+review the source and confirm. Existing grants can resume. Check
+`pvem crescendo status` and `pvem crescendo logs` (export codes 20–29).
+Do not reset the worker or delete keys. See README.md for details.
 
 ## Worker console and direct Mac pairing
 

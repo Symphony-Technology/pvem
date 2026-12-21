@@ -334,9 +334,8 @@ ai-verify: ## prove the sandbox's walls (egress, logins, settings, API token, de
 ai-key: ## seal one API key on enrolled sandbox hosts (NAME=anthropic|openai, NODE= for one)
 > $(call need,NAME)
 > @$(AI) key $(NAME) $(if $(NODE),--node $(NODE)) $(if $(filter 1,$(APPLY)),--apply,$(if $(APPLY),,$(if $(filter 1,$(PVEM_KEY_PROMPT)),--interactive)))
-ai-login: ## sign TOOL=claude|codex in to your Claude / ChatGPT subscription (link + code) and keep it in the vault
-> $(call need,TOOL)
-> @$(AI) login $(TOOL) $(if $(NODE),--node $(NODE)) $(if $(filter 1,$(APPLY)),--apply)
+ai-login: ## sign in to Claude Code or Codex and save the subscription login on one host
+> @$(AI) login $(TOOL) $(if $(NODE),--node $(NODE)) $(if $(filter 1,$(APPLY)),--apply,--dry-run)
 ai-logout: ## delete the stored TOOL=claude|codex subscription sign-in from the vault
 > $(call need,TOOL)
 > @$(AI) logout $(TOOL) $(if $(NODE),--node $(NODE)) $(if $(filter 1,$(APPLY)),--apply)

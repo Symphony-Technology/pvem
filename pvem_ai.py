@@ -5,7 +5,7 @@
   pvem_ai.py image   [--node HOST] [--apply]                   build/rebuild the sandbox image (a PVE template)
   pvem_ai.py session [claude|codex] [--node HOST] [--mode manual|bypass]
                                                  clone a VM from the image, open the chat, destroy it
-  pvem_ai.py login   claude|codex [--apply]      subscription sign-in in a throw-away VM -> vault
+  pvem_ai.py login   [claude|codex] [--dry-run | -y | --apply]  guided subscription sign-in
   pvem_ai.py logout  claude|codex [--apply]      forget the stored sign-in
   pvem_ai.py key     anthropic|openai [--apply]  seal an API key on enrolled hosts or --node HOST
   pvem_ai.py status | verify | cleanup [--apply] | shell
@@ -60,6 +60,7 @@ import pve_maint as pm   # noqa: E402
 import pvem_cli as cli   # noqa: E402
 import pvem_ai_probe as probe   # noqa: E402
 import pvem_ops as ops
+import pvem_exchange as exchange
 import pvem_hosts as hosts
 import pvem_gate as gate   # noqa: E402
 import pvem_policy as policy   # noqa: E402
@@ -853,6 +854,7 @@ class SessionVM:
         self.name = ""
         self.vault_hash = ""
         self.created = False
+        self.herdr_project = None
 
     def open(self) -> "SessionVM":
         env, conf = self.env, self.env.conf
@@ -905,8 +907,12 @@ class SessionVM:
         env.push(v, (AI_FILES / "vm/pvem-ai-bridge").read_text(), "/usr/local/sbin/pvem-ai-bridge", "0755")
         env.push(v, (AI_FILES / "vm/pvem-mcp").read_text(), "/usr/local/bin/pvem-mcp", "0755")
         env.push(v, json.dumps(ops.TOOLS), "/usr/local/share/pvem/tools.json")
+        briefing = (AI_FILES / "AGENTS.md").read_text()
+        if self.herdr_project:
+            briefing += f"\n## This is a Herdr session for {self.herdr_project}\n\n"
+            briefing += "Start with herdr_status and follow the project handoff procedure above.\n"
         for name in ("AGENTS.md", "CLAUDE.md"):
-            env.push(v, (AI_FILES / "AGENTS.md").read_text(), "/home/ai/work/" + name, "0644", "ai:ai")
+            env.push(v, briefing, "/home/ai/work/" + name, "0644", "ai:ai")
         return self
 
     def inject(self, tool: str, catalog: str | None) -> str:
@@ -1040,6 +1046,7 @@ class Approver:
         self.auto_total = 0
         self.handoff = None
         self.draft_ticket = None
+        self.exchange = None
 
     def check_context(self):
         if self.handoff:
@@ -1081,6 +1088,9 @@ class Approver:
     def needs_operator(self, req: dict) -> bool:
         kind = req.get("kind")
         if kind == "operation":
+            # Only local terminal input starts review. Reads enforce existing grants.
+            if str(req.get("target")) in ops.EXCHANGE:
+                return False
             return str(req.get("target")) not in ops.READ
         if kind in ("api", "doc"):
             return False
@@ -1282,6 +1292,13 @@ class Approver:
             if name not in ops.TOOLS:
                 raise ValueError("unknown operation")
             ops.validate(name, args)
+            if name in ops.EXCHANGE:
+                if self.exchange is None or self.local or self.handoff:
+                    raise ValueError("use an interactive sandbox session")
+                result = self.exchange.submit(name, args)
+                entry["ticket"] = result.get("request")
+                res.update(decision="answered", rc=0, output=json.dumps(result))
+                return res
             if name in ("deployment_read", "deployment_propose"):
                 import pvem_drafts
                 decision, result = pvem_drafts.handle(self, name, args, entry)
@@ -1312,7 +1329,9 @@ class Approver:
             res.update(decision="answered" if name in ops.READ else "approved", rc=0,
                        output=json.dumps(result, ensure_ascii=False))
         except (ValueError, KeyError, TypeError, OSError, pm.Abort, sqlite3.Error) as exc:
-            if name in ("deployment_read", "deployment_propose"):
+            if name in ops.EXCHANGE:
+                res.update(decision="error", rc=1, note="Request unavailable. Check the session, inputs and operator setup.")
+            elif name in ("deployment_read", "deployment_propose"):
                 res.update(decision="error", rc=1, note="Draft unavailable or stale. Check the private console, file and ticket.")
             else:
                 res.update(decision="error", rc=1, note=gate.scrub(clean(exc, 1600)))
@@ -1454,7 +1473,14 @@ def passthrough(argv: list[str], bridge: subprocess.Popen | None, approver: Appr
                 os.write(1, filt.feed(data))
             if 0 in r:
                 data = os.read(0, 4096)
-                if data:
+                if data == b"\x1d" and approver and approver.exchange:
+                    termios.tcsetattr(0, termios.TCSAFLUSH, old)
+                    try:
+                        approver.exchange.review()
+                    finally:
+                        tty.setraw(0)
+                        resized[0] = True
+                elif data:
                     os.write(fd, data)
             if bridge and bridge.stdout in r:
                 chunk = os.read(bridge.stdout.fileno(), 65536)
@@ -1567,7 +1593,7 @@ def session_policy(conf: dict, tool: str, mode: str | None, handoff=None):
     return chosen, note, ls
 
 
-def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None) -> int:
+def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None, herdr=None) -> int:
     if tool not in TOOLS:
         raise pm.Abort("TOOL must be claude or codex (the passthrough only opens the AI chat)")
     need_tty()
@@ -1586,6 +1612,8 @@ def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None) ->
         say("Workspaces " + context.encode(context.summary(key, row)).decode())
         approver.log({"kind": "handoff", "context": context.summary(key, row), "tool": tool})
     vm = SessionVM(env, f"{tool} chat")
+    if herdr:
+        vm.herdr_project = herdr.project
     t0 = time.time()
     say(S.dim(f"building a fresh sandbox VM on {env.node.name} ..."))
     old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)       # Ctrl-C must not skip the cleanup
@@ -1599,6 +1627,11 @@ def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None) ->
             signal.alarm(max(1, int(min(row["expires"] - time.time(), 3600 * conf["max_session_hours"]))))
         vm.open()
         approver.ctx += f":{env.node.name}:{vm.vmid}"
+        if not handoff:
+            approver.exchange = exchange.Queue(approver, vm, tool, vm_conf_path, herdr)
+            if herdr:
+                approver.exchange.show_link()
+            say("Ctrl-] opens the host review queue for image, transfer and memory requests.")
         if policy.active(layers):
             vm.apply_settings(policy.render_ai(mode, AI_FILES / "vm"))
             approver.log({"kind": "policy", "tool": tool, "permission_mode": mode,
@@ -1729,22 +1762,58 @@ def cmd_key(node, name: str, apply: bool, interactive=False) -> int:
     return 0
 
 
-def cmd_login(conf: dict, tool: str, apply: bool) -> int:
-    if tool not in TOOLS:
-        raise pm.Abort("TOOL must be claude or codex")
-    env = Env(conf, dry_run=not apply)
-    if not apply:
-        say(f"would build a throw-away sandbox VM, run the {tool} sign-in to your {PLAN[tool]} there (a link and code "
-            f"to open on any device), seal the sign-in into the vault on {env.node.name}, and destroy the VM")
+def choose_login_tool() -> str | None:
+    say("  1  Claude Code   ·   Claude Pro or Max")
+    say("  2  Codex         ·   ChatGPT")
+    while True:
+        choice = input("Choose a tool [1/2, q to cancel] ").strip().lower()
+        if choice in ("q", "quit", "cancel"):
+            return None
+        for index, tool in enumerate(TOOLS, 1):
+            if choice in (str(index), tool):
+                return tool
+        say("Enter 1 for Claude Code or 2 for Codex.")
+
+
+def cmd_login(conf: dict, tool: str | None, apply: bool, dry_run: bool = False) -> int:
+    node = conf["node"]
+    preview = dry_run or (not apply and not (sys.stdin.isatty() and sys.stdout.isatty()))
+    say(S.bold(f"Subscription sign-in on {node}"))
+    try:
+        if apply:
+            need_tty()
+        if not preview and tool is None:
+            tool = choose_login_tool()
+            if tool is None:
+                say("Cancelled. No VM created.")
+                return 0
+        provider = PLAN[tool] if tool else "Claude or ChatGPT subscription"
+        say(f"Sign in to your {provider} in a temporary VM.")
+        say(f"PVEM will replace this tool's saved login in the vault on {node}")
+        say("and use your subscription for future sessions. The VM is deleted after sign-in.")
+        if preview:
+            say("Dry run. No changes made.")
+            if not dry_run:
+                say("Run pvem ai-login in an interactive terminal to sign in.")
+            return 0
+        if not apply and input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+            say("Cancelled. No VM created.")
+            return 0
+    except EOFError:
+        say("Cancelled. No VM created.")
         return 0
-    need_tty()
+    env = Env(conf)
     vm = SessionVM(env, f"{tool} sign-in")
-    say(S.dim(f"building a throw-away sandbox VM on {env.node.name} ..."))
+    say(S.dim("Preparing sign-in ..."))
     try:
         vm.open()
-        say(S.bold(f"Signing {tool} in to your {PLAN[tool]}.") + S.dim(" Open the link on your own computer or phone."))
-        passthrough(env.outer(env.ssh_vm("ai", CHAT_KEY, vm.ip, vm.kh, f"login {tool}", tty=True), tty=True), None, None)
-        if not vm.save_login(tool, force=True):
+        if tool == "claude":
+            say("Open the link on your computer or phone, then paste the code from Claude here.")
+        else:
+            say("Open the link on your computer or phone and enter the code shown here.")
+        cmd = env.ssh_vm("ai", CHAT_KEY, vm.ip, vm.kh, f"login {tool}", tty=True)
+        rc = passthrough(env.outer(cmd, tty=True), None, None)
+        if rc != 0 or not vm.save_login(tool, force=True):
             say(S.red(f"{tool} is not signed in (cancelled or failed); nothing stored."))
             return 1
         save_auth(conf, tool, "subscription")
@@ -1818,7 +1887,7 @@ def cmd_status(conf: dict) -> int:
         mode = auth_mode(conf, tool)
         use = credential_mode(conf, tool, has_key, has_login)
         if use == "sign-in needed":
-            use = S.yellow(f"nothing yet: pvem ai-login TOOL={tool} NODE={env.node.name} APPLY=1")
+            use = S.yellow(f"nothing yet: pvem ai-login {tool} --node {env.node.name}")
         say(f"  {tool:<7} signs in with: {use}   [vault: API key {'yes' if has_key else 'no'} · "
             f"sign-in {'yes' if has_login else 'no'} · mode {mode}]")
     tokens = pm.sh(["pveum", "user", "token", "list", API_USER, "--output-format", "json"]).stdout
@@ -2063,20 +2132,33 @@ def main(argv: list[str]) -> int:
     session = sub.add_parser("session")
     session.add_argument("tool", nargs="?", default="claude")
     session.add_argument("--handoff", nargs=2, metavar=("CONTEXT", "REVISION"))
+    session.add_argument("--herdr", nargs=2, metavar=("PROJECT", "SLOT"))
     session.add_argument("--mode", choices=policy.SCHEMA["ai_sandbox"]["permission_mode"].domain,
                          help="permission mode for the AI tool, within pvem policy")
-    for c in ("login", "logout"):
-        lp = sub.add_parser(c)
-        lp.add_argument("tool")
-        lp.add_argument("--apply", action="store_true")
+    login = sub.add_parser("login", prog="pvem ai-login", allow_abbrev=False,
+                           description="Choose Claude Code or Codex and confirm before starting browser sign-in.")
+    login.add_argument("tool", nargs="?", choices=TOOLS, type=lambda s: s.removeprefix("TOOL="))
+    login.add_argument("--node", help="sandbox host that stores the login (default: configured host)")
+    mode = login.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="preview without prompting or creating a VM")
+    mode.add_argument("-y", "--yes", "--apply", dest="apply", action="store_true",
+                      help="skip PVEM confirmation (browser sign-in still required)")
+    logout = sub.add_parser("logout")
+    logout.add_argument("tool")
+    logout.add_argument("--apply", action="store_true")
     k = sub.add_parser("key")
     k.add_argument("name")
     k.add_argument("--interactive", action="store_true")
     k.add_argument("--apply", action="store_true")
     for c in ("status", "verify", "shell"):
         sub.add_parser(c)
-    for name in ("session", "login", "logout", "key", "verify", "status", "cleanup", "shell"):
+    for name in ("session", "logout", "key", "verify", "status", "cleanup", "shell"):
         sub.choices[name].add_argument("--node")
+    if argv[:1] == ["login"]:
+        # The installed launcher used to pass these arguments through Make.
+        legacy = {"APPLY=0": "--dry-run", "APPLY=1": "--apply"}
+        argv = [arg.replace("NODE=", "--node=", 1) if arg.startswith("NODE=") else legacy.get(arg, arg)
+                for arg in argv]
     args = ap.parse_args(argv)
     if os.geteuid() != 0:
         print("pvem ai: run as root", file=sys.stderr)
@@ -2088,6 +2170,19 @@ def main(argv: list[str]) -> int:
             return cmd_host(args)
         if args.cmd == "key":
             return cmd_key(args.node, args.name, args.apply, args.interactive)
+        if args.cmd == "session" and args.herdr:
+            from pvem_herdr import Link
+            link = Link(args.tool, *args.herdr)
+            try:
+                if args.handoff:
+                    raise pm.Abort("Herdr requires an interactive operator session")
+                node = args.node or choose_session_host(args.tool)
+                if not node:
+                    say("Cancelled. No VM created.")
+                    return 0
+                return cmd_session(load_conf(node), args.tool, mode=args.mode, herdr=link)
+            finally:
+                link.close()
         if args.cmd == "session" and not args.node:
             if args.tool not in TOOLS:
                 raise pm.Abort("TOOL must be claude or codex")
@@ -2101,7 +2196,7 @@ def main(argv: list[str]) -> int:
         return {"image": lambda: cmd_image(conf, args.apply),
                 "session": lambda: cmd_session(conf, args.tool, *([args.handoff] if args.handoff else []),
                                                **({"mode": args.mode} if args.mode else {})),
-                "login": lambda: cmd_login(conf, args.tool, args.apply),
+                "login": lambda: cmd_login(conf, args.tool, args.apply, args.dry_run),
                 "logout": lambda: cmd_logout(conf, args.tool, args.apply),
                 "status": lambda: cmd_status(conf),
                 "verify": lambda: cmd_verify(conf),

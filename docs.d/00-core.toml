@@ -27,7 +27,7 @@ pvem is the front end to the pve-maint command library. Each maintenance task is
 
 Finding things: `pvem search reboot`, `pvem doc reboot-node`, `pvem doc NODES`, `pvem topics`.
 
-Changing things: every target that changes state is a dry run unless you add APPLY=1. Read the dry-run output first, then repeat with APPLY=1. See `pvem doc safety`.
+Most changes preview by default. Read the preview before adding APPLY=1. In a terminal, `pvem ai-login` and `pvem ai-key` ask for confirmation. See `pvem doc safety`.
 '''
 
 [topics.safety]
@@ -35,7 +35,9 @@ title = "How changes are gated: dry run, APPLY=1, YES=1"
 body = '''
 Read-only targets (badge [read]) run immediately and change nothing.
 
-Targets that change state (badge [change]) are a DRY RUN unless APPLY=1 is given. The dry run prints exactly what would be done and changes nothing. The engine may also ask before acting; YES=1 answers those questions in advance (use it only after reading a dry run).
+Most targets that change state (badge [change]) preview the change unless you pass APPLY=1. The dry run prints exactly what would be done and changes nothing. The engine may also ask before acting; YES=1 answers those questions in advance (use it only after reading a dry run).
+
+In a terminal, `pvem ai-login` and `pvem ai-key` ask for confirmation by default. Use `pvem ai-login --dry-run` to preview sign-in or add APPLY=0 to preview either command.
 
 Destructive targets (badge [DESTRUCTIVE]: rollback, secret-retire) refuse to run unless both APPLY=1 and YES=1 are given.
 
@@ -68,7 +70,7 @@ Open a group from Overview with e Agent, t Rollouts, g Guests, u Updates, s Secu
 
 4 Guides opens topics and parameter references. Use ? on commands for documentation.
 
-5 AI hosts lists template readiness, active sessions and capacity. Choose a host with the arrows. Press e to enroll a host, l to sign in to Codex, Enter to launch Codex, c for Claude, s for status or v for verification. Use a second terminal for another session.
+5 AI hosts lists template readiness, active sessions and capacity. Choose a host with the arrows. Press e to enroll a host, l to choose Claude Code or Codex for sign-in, Enter to launch Codex, c for Claude, s for status or v for verification. Use a second terminal for another session.
 
 Tab and left or right change views. Use [ and ] to jump between groups. Press / to filter by name, description or parameter. On Overview this searches Commands. Enter finishes a search, then Enter opens the selection. Esc clears a filter, leaves a group or goes back. Press : for one shell command, Ctrl-C to cancel an input, or q to quit the dashboard. Use `pvem shell` for the original prompt.
 '''
@@ -215,8 +217,8 @@ example = "pvem exec CMD='uptime' NODES=pve-prod2"
 summary = "FORCE=1: reboot even if not needed (reboot, reboot-node); replace an existing sealed secret (secret-seal)"
 
 [params.APPLY]
-summary = "APPLY=1 executes a change; without it, change targets are a dry run"
-details = "The shell manages this itself (dry run first, then it asks). On the command line, always read the dry run before adding APPLY=1. See: pvem doc safety."
+summary = "APPLY=0 previews a change and APPLY=1 runs it"
+details = "Most commands preview by default. In a terminal, pvem ai-login asks for consent. For this command, --dry-run means APPLY=0 and -y or --apply means APPLY=1. See pvem doc safety."
 
 [params.YES]
 summary = "YES=1 answers the engine's confirmation prompts; destructive targets require it"
@@ -727,13 +729,14 @@ see_also = ["ai-image"]
 [targets.ai-key]
 details = "Review all enrolled sandbox hosts and confirm before pasting one API key at the hidden prompt. Each available host encrypts and verifies its own copy using systemd-creds, replaces the previous key and switches that tool to API key mode. This gives each selected host access to the key. NODE=host selects one host. APPLY=0 previews. APPLY=1 skips confirmation but still requires a hidden prompt. On partial failure PVEM keeps successful writes and prints retry commands. Repeat for newly enrolled hosts. Subscription logins remain per host."
 examples = ["pvem ai-key NAME=anthropic", "pvem ai-key NAME=anthropic NODE=pve-prod2", "pvem ai-key NAME=openai APPLY=0"]
-notes = ["Give the key a monthly spend limit in the provider's console.", "Sealing a key switches that tool to the key; to use your subscription instead: pvem ai-login TOOL=claude|codex APPLY=1."]
+notes = ["Give the key a monthly spend limit in the provider's console.", "To switch back to your subscription, run pvem ai-login and select the tool."]
 see_also = ["ai-login", "secret-list"]
 
 [targets.ai-login]
-details = "Signs Claude Code (TOOL=claude) or Codex (TOOL=codex) in to your subscription: Claude Pro/Max, or ChatGPT Plus/Pro/Team. A throw-away sandbox VM runs the tool's own sign-in in your terminal: it shows a link (and for Codex a one-time code) to open on your own computer or phone; Claude then gives you a code to paste back. The sign-in is sealed into the vault on the sandbox's node and the VM destroyed. Each session gets a copy; when a session ends, a refreshed sign-in is sealed back."
-examples = ["pvem ai-login TOOL=codex APPLY=1", "pvem ai-login TOOL=claude APPLY=1"]
-notes = ["Revoke: pvem ai-logout TOOL=... APPLY=1, and sign the device out in your account settings.", "Needs an interactive terminal."]
+details = "Choose Claude Code or Codex, check the sandbox host and confirm. Open the link on your computer or phone. For Claude, paste the code from the browser back into the terminal. For Codex, enter the displayed code in the browser. PVEM replaces the saved login for that tool in the host vault, switches future sessions to subscription mode and deletes the temporary VM."
+params = { TOOL = "Choose claude or codex. Omit it to choose interactively.", NODE = "Use --node HOST or NODE=HOST to select a sandbox host." }
+examples = ["pvem ai-login", "pvem ai-login claude --dry-run", "pvem ai-login codex --node pve-prod2 --apply", "pvem ai-login TOOL=claude -y"]
+notes = ["APPLY=0 still previews and APPLY=1 skips confirmation. Plain make ai-login still previews by default.", "To revoke access, run pvem ai-logout TOOL=... APPLY=1 and sign the device out in your account settings."]
 see_also = ["ai-logout", "ai-key", "ai-status", "ai-sandbox"]
 
 [targets.ai-logout]
@@ -800,7 +803,7 @@ body = """
 `pvem ai` connects your terminal to Claude Code or Codex, and only to that, running in a VM
 that exists for that one chat.
 
-List hosts with `pvem ai-hosts`. Omit NODE on `pvem ai` for a live recommendation and a choice of hosts. To launch on another host, run `pvem ai-login TOOL=codex NODE=pve-prod2 APPLY=1` once, then `pvem ai codex NODE=pve-prod2`. Each vault is local to that host. Use separate terminals for simultaneous sessions. A refreshed sign-in is saved only if the stored copy is unchanged. If your provider invalidates a shared sign-in, sign in again when sessions have ended.
+List hosts with `pvem ai-hosts`. Omit NODE on `pvem ai` for a live recommendation and a choice of hosts. To launch on another host, run `pvem ai-login codex --node pve-prod2` once, then `pvem ai codex NODE=pve-prod2`. Each vault is local to that host. Use separate terminals for simultaneous sessions. A refreshed sign-in is saved only if the stored copy is unchanged. If your provider invalidates a shared sign-in, sign in again when sessions have ended.
 
 For automatic setup, preview `pvem ai-setup NODE=pve-prod2` and repeat with APPLY=1. Check `pvem ai-hosts` before signing in.
 
@@ -833,7 +836,7 @@ policy can allow or lock bypass mode instead (`pvem doc policy`); cluster change
 
 Signing in. Credentials live in the vault (systemd-creds) on the sandbox's node and are put
 into each VM while it is built:
-- Subscription (Claude Pro/Max, ChatGPT Plus/Pro): `pvem ai-login TOOL=claude|codex APPLY=1`.
+- Subscription (Claude Pro/Max, ChatGPT Plus/Pro): `pvem ai-login`.
   A refreshed sign-in is sealed back when a session ends. Revoke with `pvem ai-logout`.
 - API key: `pvem ai-key NAME=anthropic` or `pvem ai-key NAME=openai` prompts once for all enrolled hosts. Add NODE to select just one. Put a spend limit on the key.
 

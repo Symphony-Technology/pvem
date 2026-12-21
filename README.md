@@ -90,7 +90,7 @@ Once the agents are ready, run `pvem ai-hosts`. Sign in on each host you
 want to use, for example on a host named `dev`:
 
 ```bash
-pvem ai-login TOOL=codex NODE=dev APPLY=1
+pvem ai-login codex --node dev
 pvem ai codex NODE=dev
 ```
 
@@ -184,7 +184,7 @@ The update delivers the files across the cluster. Opt in only on the chosen
 worker. If a standalone preview is installed, stop for migration review before
 updating. Its packages conflict with the bundled files.
 
-**PVEM 2.16.0.** Run `pvem pair` at the private worker console. Choose
+**PVEM 2.17.0.** Run `pvem pair` at the private worker console. Choose
 **1** to pair with a Crescendo Core or resume a request, **2** for direct
 Mac pairing, **3** for Core status or **4** to revoke the Core pairing.
 
@@ -502,8 +502,40 @@ See **SECRETS.md** for where secrets belong and the `pvem secret-*` targets.
 image, puts your stored sign-in into it, and connects your terminal to Claude Code or Codex and
 nothing else. The VM can reach only the AI providers (domain allow-list proxy), reads the cluster
 and asks for pvem targets through its own MCP server, and asks for approval before changes. It is
-destroyed when the chat ends. Setup: `pvem ai-image APPLY=1`, then `pvem ai-login TOOL=claude APPLY=1`
+destroyed when the chat ends. Setup: `pvem ai-image APPLY=1`, then `pvem ai-login`
 (or `ai-key`). Monitoring: `agent.d.examples/30-ai-sandbox.toml.example`. Design: `pvem doc ai-sandbox`.
+
+### Reviewed sandbox requests
+
+During a chat, press **Ctrl-]** on the operator terminal to review proposed
+file transfers, VM or OCI image builds, and encrypted project handoffs
+between Claude and Codex. Each step requires fresh operator consent.
+For direct handoffs, launch both providers from **Context Vault** in Herdr
+using the same project name. The Mac vault keeps the last approved summary.
+The next sandbox can request it over MCP without importing or exporting files.
+See [setup, scanning limits and Herdr handoff](docs/EXCHANGE.md) or run
+`pvem help ai-exchange` before the first request.
+
+### Subscription sign-in
+
+Run `pvem ai-login` in a terminal, choose Claude Code or Codex, and confirm the host.
+Open the link on your phone or computer. For Claude, paste the code back into
+the terminal. For Codex, enter the displayed code in your browser.
+
+```bash
+pvem ai-login                          # choose a tool and confirm
+pvem ai-login claude --dry-run         # preview without a VM or prompts
+pvem ai-login codex --node pve-prod2   # use a specific host
+pvem ai-login claude --apply           # skip the confirmation
+```
+
+`-y`, `--yes` and `--apply` skip only the PVEM confirmation. You still sign in
+through the provider. On success, PVEM replaces that tool’s login in the
+selected host’s vault and uses the subscription for future sessions.
+Without a terminal the command previews by default.
+
+`TOOL=`, `NODE=`, `APPLY=0` (preview) and `APPLY=1` (skip confirmation) still
+work. The Make target `make ai-login` still previews unless you add `APPLY=1`.
 
 ## Feature policies (`pvem policy`)
 
@@ -550,8 +582,8 @@ pvem ai-hosts
 
 The agent checks the image in a background service, builds it if missing
 and verifies it in a disposable clone. Wait for the **AGENT** column to
-show **ready**. Sign in once per host with `pvem ai-login TOOL=codex
-NODE=pve-dev1 APPLY=1`. Use `pvem ai codex NODE=pve-dev1` to launch.
+show **ready**. Sign in once per host with `pvem ai-login codex --node pve-dev1`.
+Use `pvem ai codex NODE=pve-dev1` to launch.
 
 For prerequisites, retry behavior and disabling automatic setup, see
 [Agent-managed AI templates](AGENT.md#agent-managed-ai-templates).
@@ -583,12 +615,12 @@ to cancel. No VM starts until you choose. Use `NODE=host` to launch directly.
 ## Multiple sandbox hosts (2.7.0+)
 
 Run `pvem ai-hosts` or press **5** in the dashboard. Choose a host and press
-**l** to sign in to Codex, **Enter** for Codex, **c** for Claude, **s** for
+**l** to choose a tool and sign in, **Enter** for Codex, **c** for Claude, **s** for
 status or **v** to verify the template. Subscription sign-in is per host.
 
 ```bash
 pvem ai-hosts
-pvem ai-login TOOL=codex NODE=pve-prod2 APPLY=1
+pvem ai-login codex --node pve-prod2
 pvem ai codex NODE=pve-prod2
 pvem ai-status NODE=pve-prod2
 ```
