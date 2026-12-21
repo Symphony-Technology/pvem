@@ -30,7 +30,7 @@ import time
 import tomllib
 from pathlib import Path
 
-VERSION = "2.17.1"
+VERSION = "2.18.0"
 HERE = Path(__file__).resolve().parent
 INSTALLED_MK = Path("/usr/share/pve-maint/Makefile")
 
@@ -518,7 +518,8 @@ SLASH = {
     "/vars": "session defaults now in effect",
     "/nodes": "cluster nodes and which are online",
     "/guests": "guests (VMID, name, node, state)",
-    "/ai": "/ai [claude|codex|shell] [NODE=host] - open a temporary sandbox VM",
+    "/ai": "/ai [claude|codex|both|shell] [NODE=host] - open the PVEM Herdr workspace or maintenance shell",
+    "/herdr": "/herdr [claude|codex|both] - open the PVEM Herdr workspace",
     "/settings": "settings menu: maintenance config and pvem policy, with sources and locks",
     "/history": "commands run in this session",
     "/clear": "clear the screen",
@@ -684,6 +685,8 @@ class Shell:
                 return f"{k} is handled by the shell: changes always run as a dry run first and then ask you"
             if k not in t.params and k not in COMMON_PARAMS:
                 return f"{t.name} doesn't use {k} (it uses: {', '.join(t.required + t.optional()) or 'no parameters'})"
+            if t.name == "ai" and k == "TOOL" and v == "both":
+                continue
             err = bad_value(k, v)
             if err:
                 return err
@@ -835,10 +838,12 @@ class Shell:
             self.help()
         elif cmd == "/doc":
             self.show_doc(rest)
-        elif cmd == "/ai":
-            tool, _, extra = (rest or "claude").partition(" ")
-            if tool not in ("claude", "codex", "shell"):
-                print(S.red("/ai claude, /ai codex or /ai shell"))
+        elif cmd in ("/ai", "/herdr"):
+            tool, _, extra = rest.partition(" ")
+            if not tool:
+                self.run_target("ai", {})
+            elif tool not in ("claude", "codex", "both", "shell"):
+                print(S.red("/ai claude, /ai codex, /ai both or /ai shell"))
             else:
                 parsed = self.parse(f"ai-shell {extra}" if tool == "shell" else f"ai TOOL={tool} {extra}")
                 if parsed:

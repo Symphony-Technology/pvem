@@ -1,5 +1,16 @@
 # Changelog
 
+## PVEM 2.18.0
+
+- Open the [Linux Herdr workspace](docs/HERDR.md) with `pvem ai` or
+  `pvem herdr`. Use the dashboard's sandbox page or `pvem ai both` to
+  coordinate Claude Code and Codex in two separate disposable VMs.
+- Share reviewed, encrypted project checkpoints on the PVEM operator host.
+  Agents can wait for change metadata and request one approved read. The
+  optional Mac bridge remains separate.
+- First use offers a pinned Herdr TUI installation. The package update
+  starts no workspace and downloads no third-party executable.
+
 ## PVEM 2.17.1
 
 - Create missing private sandbox exchange directories during package

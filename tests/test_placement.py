@@ -49,6 +49,13 @@ class Placement(unittest.TestCase):
         self.probe.side_effect = lambda c,t: "subscription" if c["node"]=="a" else "sign-in needed"
         self.assertEqual(self.order()[0], "a")
 
+    def test_dual_agent_reserves_first_slot_and_ram(self):
+        self.rows[0][1]["max_sessions"] = 1
+        self.assertNotIn("a", [r[1] for r in ai.session_options("codex", "a")[0]])
+        self.metrics[2]["mem"] = 13*GIB
+        self.assertIn("b", self.order())
+        self.assertNotIn("b", [r[1] for r in ai.session_options("codex", "b")[0]])
+
     def test_capacity_and_resources(self):
         self.rows[0][3].extend([200,201])
         self.metrics[2]["mem"] = 15*GIB

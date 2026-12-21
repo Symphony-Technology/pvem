@@ -1,17 +1,16 @@
-# PVEM 2.17.1
+# PVEM 2.18.0
 
-## AI sandbox sessions
+## Herdr on the operator host
 
-Run `pvem ai-login` for guided Claude or Codex sign-in. Use `--dry-run` to
-preview or `--apply` to skip the initial confirmation. Existing sign-ins
-remain in place.
+`pvem ai` and `pvem herdr` open the same Linux workspace. First use offers
+to install Herdr 0.9.5 from GitHub after checksum verification. See
+`pvem help herdr` for offline setup. The update starts no agent or download.
+Check `pvem ai-hosts` and use `pvem ai-login` where needed. Starting both
+requires two free slots. Detach keeps VMs running. Exit agents before updates.
 
-Package setup creates missing private exchange directories. Existing
-files and permissions stay intact. On the operator host, install clamav
-and clamav-freshclam, wait for signatures, then run `pvem ai-exchange check`.
-Use `pvem ai-exchange setup` to recreate missing directories. See
-`pvem help ai-exchange` for troubleshooting. Ctrl-] opens the review queue.
-No transfer, build or Herdr link starts automatically.
+Install clamav and clamav-freshclam and run `pvem ai-exchange check` before
+sharing. Use `pvem ai-exchange setup` for missing folders. Ctrl-] opens
+review in each tab. Approved checkpoints stay encrypted on this host.
 
 ## Optional maintenance checks
 

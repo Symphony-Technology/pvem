@@ -27,7 +27,7 @@ RESOURCES = {
 }
 GUEST = {"node": NODE, "vmid": VMID}
 REQUESTS = {"image_request", "file_transfer_request", "memory_request", "herdr_request"}
-EXCHANGE = REQUESTS | {"request_status", "image_catalog", "herdr_status", "herdr_read"}
+EXCHANGE = REQUESTS | {"request_status", "image_catalog", "herdr_status", "herdr_read", "herdr_wait"}
 READ = {"deployment_read", "incident_list", "incident_get", "metric_history"} | (EXCHANGE - REQUESTS)
 SLUG = {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"}
 
@@ -56,6 +56,9 @@ TOOLS = {
     t["name"]: t
     for t in [
         tool("herdr_status", "Show this session's Herdr project, comparison code, writer and current revision. No note content.", {}),
+        tool("herdr_wait", "Wait up to 30 seconds for a teammate's approved checkpoint. Returns metadata only. "
+             "If changed, request a reviewed recall. Do not poll repeatedly.",
+             {"revision":{"type":"string","pattern":"^(empty|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$"}}),
         tool("herdr_request", "Queue a reviewed Herdr handoff for this project. Use the revision from herdr_status. "
              "Recall and read an existing revision before replacing it. For publish only, provide a short factual "
              "summary of decisions, open tasks and ownership. No secrets, files or transcripts.",

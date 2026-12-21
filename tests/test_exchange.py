@@ -107,6 +107,74 @@ class Exchange(unittest.TestCase):
         )
         return link
 
+    def test_native_herdr_checkpoint_two_providers_and_resume(self):
+        uid = self.enterContext(patch.object(herdr, "operator", return_value=23))
+        update = Mock()
+        self.q.herdr = herdr.HostLink("claude", "alpha", update)
+        self.assertEqual(self.call("herdr_status")["revision"], "empty")
+        text = "Claude built the report. Codex owns review."
+        ticket = self.submit("herdr_request", action="publish", summary=text, revision="empty")
+        update.assert_called_once_with(1)
+        self.assertEqual(herdr.saved_projects(), [])
+        first = self.finish(ticket, "completed")["revision"]
+        update.assert_called_with(0)
+        self.assertNotIn(text, str(self.bridge.log.call_args_list))
+        self.assertNotIn(text.encode(), self.q.herdr.path.read_bytes())
+        self.assertEqual(self.q.herdr.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(herdr.saved_projects(), ["alpha"])
+        stale = self.submit("herdr_request", action="publish", summary="Old draft.", revision=first)
+        claude = self.bridge, self.q
+        self.session("codex")
+        self.q.herdr = herdr.HostLink("codex", "alpha")
+        event = self.call("herdr_wait", revision="empty")
+        self.assertTrue(event["changed"])
+        self.assertEqual(event["writer"], "claude")
+        self.assertNotIn("text", event)
+        self.call(
+            "herdr_request",
+            action="publish",
+            revision=first,
+            summary="Blind overwrite",
+            why="test",
+            error=True,
+        )
+        t = self.submit("herdr_request", action="recall", revision=first)
+        self.call("herdr_read", request=t, error=True)
+        self.finish(t, "completed")
+        self.assertEqual(self.call("herdr_read", request=t)["text"], text)
+        self.call("herdr_read", request=t, error=True)
+        new = "Codex verified the report. Next owner is Claude."
+        second = self.finish(
+            self.submit("herdr_request", action="publish", summary=new, revision=first), "completed"
+        )["revision"]
+        self.bridge, self.q = claude
+        self.finish(stale, "blocked")
+        self.session("claude")
+        self.q.herdr = herdr.HostLink("claude", "alpha")
+        t = self.submit("herdr_request", action="recall", revision=second)
+        self.finish(t, "completed")
+        self.assertEqual(self.call("herdr_read", request=t)["text"], new)
+        self.assertEqual(herdr.HostLink("codex", "beta").call()["revision"], "empty")
+        uid.return_value = 24
+        self.assertEqual(herdr.saved_projects(), [])
+        self.assertEqual(herdr.HostLink("codex", "alpha").call()["revision"], "empty")
+        uid.return_value = 23
+        self.allow.return_value = False
+        self.q.herdr.forget()
+        self.assertEqual(herdr.saved_projects(), ["alpha"])
+        self.allow.return_value = True
+        self.q.herdr.forget()
+        self.assertEqual(herdr.saved_projects(), [])
+        self.guest.assert_not_called()
+
+    def test_native_blocked_scan_never_writes(self):
+        self.enterContext(patch.object(herdr, "operator", return_value=23))
+        self.q.herdr = herdr.HostLink("codex", "alpha")
+        self.av.side_effect = ValueError()
+        ticket = self.submit("herdr_request", action="publish", summary="Demo.", revision="empty")
+        self.finish(ticket, "blocked")
+        self.assertFalse(self.q.herdr.path.exists())
+
     def test_herdr_proposals_need_a_link_and_two_approvals(self):
         self.call("herdr_status", error=True)
         link = self.linked()

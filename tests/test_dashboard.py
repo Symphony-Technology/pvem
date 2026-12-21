@@ -122,7 +122,10 @@ class DashboardTests(unittest.TestCase):
         self.shell.execute.assert_not_called()
 
     def test_sandbox_selection(self):
-        action, item = self.select("5j\r")
+        self.view.perform(*self.select("5j\r"))
+        self.shell.execute.assert_called_once_with(self.shell.cat.targets["ai"], {})
+        self.shell.execute.reset_mock()
+        action, item = self.select("5jx")
         self.assertEqual(action, "sandbox")
         self.assertEqual(item[1][0], "prod")
         with patch.object(self.shell, "confirm", return_value=False):

@@ -184,7 +184,7 @@ The update delivers the files across the cluster. Opt in only on the chosen
 worker. If a standalone preview is installed, stop for migration review before
 updating. Its packages conflict with the bundled files.
 
-**PVEM 2.17.1.** Run `pvem pair` at the private worker console. Choose
+**PVEM 2.18.0.** Run `pvem pair` at the private worker console. Choose
 **1** to pair with a Crescendo Core or resume a request, **2** for direct
 Mac pairing, **3** for Core status or **4** to revoke the Core pairing.
 
@@ -498,20 +498,28 @@ See **SECRETS.md** for where secrets belong and the `pvem secret-*` targets.
 
 ## AI sandbox (`pvem ai`)
 
-`pvem ai` (or `/ai` in the shell; `pvem ai codex` for Codex) builds a fresh VM from the sandbox
-image, puts your stored sign-in into it, and connects your terminal to Claude Code or Codex and
-nothing else. The VM can reach only the AI providers (domain allow-list proxy), reads the cluster
-and asks for pvem targets through its own MCP server, and asks for approval before changes. It is
-destroyed when the chat ends. Setup: `pvem ai-image APPLY=1`, then `pvem ai-login`
-(or `ai-key`). Monitoring: `agent.d.examples/30-ai-sandbox.toml.example`. Design: `pvem doc ai-sandbox`.
+Run **`pvem ai`** or **`pvem herdr`** on the PVEM operator host. This opens
+the [Linux Herdr console](docs/HERDR.md). Launch Claude Code, Codex or both,
+resume work and manage shared project memory directly on PVEM. First use
+offers a verified installation of Herdr. No Mac is required.
+
+```sh
+pvem ai both --project homelab
+```
+
+Each provider runs in a separate disposable VM using its own configured
+sign-in. Two concurrent agents need two available slots across the selected
+nodes. See `pvem ai-hosts`, `pvem ai-login` and `pvem help herdr`.
+Use Ctrl-b then 1 to return to PVEM's control tab. Detaching keeps the VMs
+running. Exit each agent to clean up its sandbox.
 
 ### Reviewed sandbox requests
 
 During a chat, press **Ctrl-]** on the operator terminal to review proposed
 file transfers, VM or OCI image builds, and encrypted project handoffs
 between Claude and Codex. Each step requires fresh operator consent.
-For direct handoffs, launch both providers from **Context Vault** in Herdr
-using the same project name. The Mac vault keeps the last approved summary.
+Use the same project and operator login. PVEM seals the latest approved
+summary on the operator host.
 The next sandbox can request it over MCP without importing or exporting files.
 See [setup, scanning limits and Herdr handoff](docs/EXCHANGE.md) or run
 `pvem help ai-exchange` before the first request.
@@ -615,7 +623,7 @@ to cancel. No VM starts until you choose. Use `NODE=host` to launch directly.
 ## Multiple sandbox hosts (2.7.0+)
 
 Run `pvem ai-hosts` or press **5** in the dashboard. Choose a host and press
-**l** to choose a tool and sign in, **Enter** for Codex, **c** for Claude, **s** for
+**l** to sign in, **Enter** for Herdr, **b** for both agents, **x** for Codex, **c** for Claude, **s** for
 status or **v** to verify the template. Subscription sign-in is per host.
 
 ```bash

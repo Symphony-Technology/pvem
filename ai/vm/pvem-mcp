@@ -121,7 +121,18 @@ def call(name: str, args: dict, send_request=relay) -> tuple[str, bool]:
             return open(CATALOG).read(), False
         except OSError:
             return "target list not available yet", True
-    if name in OPERATIONS:
+    if name == "herdr_wait" and name in OPERATIONS:
+        # Wait in the guest. Each host request returns immediately so the operator can still review.
+        end = time.monotonic() + 30
+        while True:
+            remaining = end - time.monotonic()
+            res = send_request({"kind":"operation","target":name,"args":args}, max(1, int(remaining)))
+            if res.get("decision") != "answered" or res.get("rc"):
+                break
+            if json.loads(res["output"])["changed"] or end - time.monotonic() < 3:
+                break
+            time.sleep(2)
+    elif name in OPERATIONS:
         res = send_request({"kind":"operation","target":name,"args":args}, 1800)
     elif name == "cluster_get":
         path = str(args.get("path", ""))

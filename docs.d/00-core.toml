@@ -705,8 +705,8 @@ notes = ["Check free memory before increasing the limit. Sign-in, verification a
 see_also = ["ai-hosts", "ai-image", "ai-login"]
 
 [targets.ai]
-details = "Press Enter for the recommended host, type another available number or host name, or type q to cancel. NODE=host skips the chooser. PVEM checks template readiness, available slots, storage and RAM. It prefers a stored credential for the requested tool, then complete metrics and lower average slot, CPU and projected RAM usage. The configured default breaks ties. PVEM builds a fresh VM from its local sandbox image, puts your stored sign-in or API key into it, and connects your terminal to Claude Code (TOOL=claude, default) or Codex (TOOL=codex) and nothing else: there is no shell behind the chat. The assistant reads the cluster and asks to run pvem targets through the pvem MCP server inside the VM; each request pauses the chat and shows you what would run, why, and for changes the dry run. Reads follow the configured automatic read policy. When the chat ends the VM is destroyed: a refreshed sign-in is sealed back into the vault first, and the session's security events are kept in /var/log/pve-maint/ai-sessions/ on the sandbox's node."
-examples = ["pvem ai", "pvem ai codex", "pvem ai codex NODE=pve-prod2", "pvem ai MODE=bypass   (only where pvem policy allows it)", "/ai codex NODE=pve-prod2   (inside the pvem shell)"]
+details = "Open the Linux Herdr workspace on the PVEM operator host. Select Claude Code, Codex or both. The first launch offers to install a pinned Herdr build. Each agent runs in a separate disposable VM with its own sign-in. Choose hosts with available slots and RAM. Use Ctrl-b then 1 for PVEM controls and Ctrl-] in a chat to review requests. Approved summaries persist encrypted on the host for the same login and project. See pvem help herdr."
+examples = ["pvem ai", "pvem ai both --project homelab", "pvem ai codex NODE=pve-prod2", "/ai both"]
 notes = ["Needs an interactive terminal. Building the VM takes about half a minute.", "Reads follow auto_read. Automatic diagnostic commands require both local and jev approval. See ai-jev and the ai-sandbox topic.", "By default both tools ask before every file edit or command (managed settings the AI user cannot change); bypass and auto modes are disabled. pvem policy can allow or lock MODE=bypass; the pvem approval gate for cluster changes applies in every mode.", "MODE=bypass works only when pvem policy allows it, and a locked policy refuses any other MODE before a VM is created.", "Destructive targets, free-form commands (exec, guest-exec) and anything touching secrets are refused without asking you. Every request and decision is logged to /var/log/pve-maint/ai-requests.log.", "Terminal sequences that could reach beyond the screen (clipboard writes OSC 52, OSC 1337, DCS) are filtered out of the chat.", "Ctrl-C goes to the chat; leaving the chat (/exit, or Ctrl-D in Codex) ends the session."]
 see_also = ["ai-status", "ai-login", "ai-image", "ai-sandbox"]
 
@@ -800,10 +800,11 @@ see_also = ["policy", "policy-check"]
 [topics.ai-sandbox]
 title = "The AI sandbox: how it is built and why it is safe to use"
 body = """
-`pvem ai` connects your terminal to Claude Code or Codex, and only to that, running in a VM
-that exists for that one chat.
+`pvem ai` opens Herdr on the operator host. Each provider tab connects only to its own
+chat in a disposable VM. Use `pvem herdr` for the same workspace or `pvem help herdr`
+for first-run setup, detach, resume and approved project memory.
 
-List hosts with `pvem ai-hosts`. Omit NODE on `pvem ai` for a live recommendation and a choice of hosts. To launch on another host, run `pvem ai-login codex --node pve-prod2` once, then `pvem ai codex NODE=pve-prod2`. Each vault is local to that host. Use separate terminals for simultaneous sessions. A refreshed sign-in is saved only if the stored copy is unchanged. If your provider invalidates a shared sign-in, sign in again when sessions have ended.
+List hosts with `pvem ai-hosts`. Omit NODE on `pvem ai` for a live recommendation and a choice of hosts. To launch on another host, run `pvem ai-login codex --node pve-prod2` once, then `pvem ai codex NODE=pve-prod2`. Each vault is local to that host. Use separate Herdr tabs for simultaneous sessions. A refreshed sign-in is saved only if the stored copy is unchanged. If your provider invalidates a shared sign-in, sign in again when sessions have ended.
 
 For automatic setup, preview `pvem ai-setup NODE=pve-prod2` and repeat with APPLY=1. Check `pvem ai-hosts` before signing in.
 
