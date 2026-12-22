@@ -184,7 +184,7 @@ The update delivers the files across the cluster. Opt in only on the chosen
 worker. If a standalone preview is installed, stop for migration review before
 updating. Its packages conflict with the bundled files.
 
-**PVEM 2.19.0.** Run `pvem pair` at the private worker console. Choose
+**PVEM 2.20.0.** Run `pvem pair` at the private worker console. Choose
 **1** to pair with a Crescendo Core or resume a request, **2** for direct
 Mac pairing, **3** for Core status or **4** to revoke the Core pairing.
 
@@ -285,6 +285,7 @@ See `pvem help crescendo logs`.
 | `rollout` | yes | Agent-driven rollout: `start`, `status`, `signoff`, `reject`, `retry`, `skip`, `pause`, `resume`, `abort` (see [AGENT.md](AGENT.md)) |
 | `agents` | `task` / `install-ext` only | Heartbeat, version, failing checks and rollout state of every node's agent. `detail <node>`, `task <node> --task id`, `install-ext --file x.toml` |
 | `deploy` | yes | Copies the `pve-maint` .deb to nodes, checks its checksum, installs it, then `dpkg --verify`; `--enable` also starts the agent |
+| `netbird` | `upgrade` / `mode` / `restore` only | NetBird version, connection, encryption mode, handshake ages and memory per node. `upgrade <node> --to V`, `mode <node> --encryption E`. See [NetBird on the nodes](#netbird-on-the-nodes) |
 | `config` | no | Prints effective settings, active extension checks and log patterns, and the source of each |
 
 ## Make command library
@@ -312,6 +313,92 @@ make guest-exec VMID=100 CMD='df -h'   make window NODES=pve-dev1 APPLY=1 YES=1
 
 GNU make is installed on pve-prod1 (run the library from there). Without make, every target is a
 one-line `pve_maint.py` call (see the Makefile), so nothing depends on make.
+
+## NetBird on the nodes
+
+See, upgrade and change the encryption of NetBird on the Proxmox hosts.
+
+```bash
+pvem netbird                                    # every node, changes nothing
+pvem netbird NODES=pve-dev1
+
+pvem netbird-upgrade NODE=pve-dev1 VERSION=0.85.2            # preview
+pvem netbird-upgrade NODE=pve-dev1 VERSION=0.85.2 APPLY=1    # asks, then upgrades
+
+pvem netbird-mode NODE=pve-dev1 ENCRYPTION=rosenpass-off APPLY=1
+pvem netbird-mode NODE=pve-dev1 ENCRYPTION=mlkem-permissive APPLY=1
+pvem netbird-mode NODE=pve-dev1 ENCRYPTION=mlkem-strict PEERS=pve-prod1,laptop APPLY=1
+```
+
+`pvem netbird` prints the version, the connection, the encryption mode, the
+daemon's memory, and for each peer the age of its last handshake. A handshake
+older than three minutes is marked: NetBird can say Connected while no traffic
+passes.
+
+**How a change runs.** One node at a time. PVEM prints the plan and you type the
+node's name to confirm. `YES=1` does not skip that. The change then runs on the
+node as the systemd unit `pve-maint-netbird`, so it goes on if your connection
+drops. It saves the NetBird profile, and for an upgrade it first downloads the
+installed package too. The node's NetBird is cut for up to a minute. Afterwards
+the checked peers must answer through the tunnel for six minutes, which spans
+several key renewals. If one goes silent, if the job is killed or if the node
+reboots halfway, the node puts the old settings and package back. The result
+stays visible in `pvem netbird`.
+
+If the node cannot put everything back, for example because another package job
+holds the lock for more than ten minutes, `pvem netbird` says so. The node tries
+again at its next boot, or now with `pvem netbird-restore NODE=x APPLY=1`. New
+changes are refused until then.
+
+**Which peers are checked.** Every peer that answers a ping before the change.
+Use `PEERS=` to name the ones that matter, or to fix a node where none answers
+now. For a peer that blocks ping, add a TCP
+port that is open there: `PEERS=laptop:22`.
+
+**Refused unless you accept it:**
+
+| Refused when | Accept with |
+|---|---|
+| A login or web console reaches the node through NetBird. The change cuts it. Use the LAN address or the local console | `ALLOW=netbird-session` |
+| The node has k3s. A NetBird restart can add firewall rules that crash it | `ALLOW=k3s` |
+| ML-KEM is turned on, and the loaded firewall rules do not show for certain that UDP 51833 is accepted on the NetBird interface | `ALLOW=mlkem-port` |
+| Strict mode, and a peer is not shown to run ML-KEM. The peers are named. Without `PEERS=` this counts every peer, offline ones too | `ALLOW=unprotected-peers` |
+
+These are always refused: ML-KEM on NetBird older than 0.85.0, ML-KEM while the
+node's firewall drops UDP 51833 on the NetBird interface, a downgrade, an
+upgrade that touches other packages, a package that could not be put back, a
+signed-out node, and a change during a rollout or while another node's NetBird
+change runs.
+
+**Moving from Rosenpass to ML-KEM:**
+
+1. Upgrade every node and device to 0.85.0 or later.
+2. Set each one to `mlkem-permissive`. Peers without ML-KEM keep working.
+   This also clears the saved Rosenpass setting.
+3. Check `pvem netbird`. Every peer should show `post-quantum: yes`.
+4. Only then use `mlkem-strict`, if you want it.
+
+ML-KEM renews its keys over UDP port 51833 on the NetBird interface, about every
+two minutes. When both ends run ML-KEM, NetBird passes no traffic without a key,
+in permissive mode too. NetBird opens the port in its own rules only. The Proxmox
+firewall drops incoming traffic by default once it is on, so the host may need
+`IN ACCEPT -i wt0 -p udp -dport 51833`. PVEM reads the rules loaded on the node
+you change. Some cannot be read in full, such as Proxmox's connection tracking
+rules. PVEM then says so and leaves the decision to you. It cannot check the
+firewall of the other end.
+
+If a peer goes silent after Rosenpass is turned off, that peer may still run
+Rosenpass or hold a stale key. The node restores itself. Change the peer or
+restart its NetBird, or leave it out of the check with `PEERS=`, and try again.
+A strict Rosenpass peer cannot talk to a node without Rosenpass.
+
+Limits: PVEM cannot see a peer's NetBird version. A mode forced by the NetBird
+account or the daemon's environment wins over the one you choose here. The check
+notices that and the node goes back. `pvem upgrade` also upgrades NetBird when a
+newer package is available, without these checks. To prevent that, run
+`apt-mark hold netbird` on the node, and `apt-mark unhold netbird` before
+`pvem netbird-upgrade`. See also the
+[NetBird guide](https://docs.netbird.io/client/post-quantum-cryptography).
 
 ## Agent and coordinated rollouts
 
@@ -358,6 +445,7 @@ RUNBOOK.md                the manual process
 EXTENDING.md              how to add targets, checks, patterns
 .env.example              environment variables (copy to .env, never commit it)
 pvem_policy.py            feature policies: pvem policy show|check|edit (docs/POLICY.md)
+pvem_netbird.py           NetBird status, upgrades and encryption changes with automatic restore
 pvem_settings.py          /settings menu in the interactive shell
 ```
 

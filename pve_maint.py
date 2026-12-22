@@ -17,6 +17,7 @@ Automates the process documented in RUNBOOK.md:
   rollout   agent-driven rollout: start|status|signoff|reject|retry|pause|resume|abort
   agents    heartbeat, version, failing checks and rollout state reported by each agent
   deploy    copy + install the pve-maint .deb on nodes (verifies checksum, dpkg --verify)
+  netbird   NetBird state per node; upgrade or change encryption on one node, with automatic restore
   config    print the effective configuration and where each value came from
 
 Nodes are discovered from /etc/pve/.members, so renamed or new nodes need no
@@ -66,7 +67,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSION = "2.19.0"
+VERSION = "2.20.0"
 
 DEFAULTS: dict = {
     "nodes": [],                 # empty = every cluster node
@@ -2042,6 +2043,13 @@ def cmd_topology(cluster: Cluster) -> int:
     return 0 if q["quorate"] else 1
 
 
+def cmd_netbird(cfg: dict, cluster: Cluster, runner: Runner, args: argparse.Namespace) -> int:
+    if str(PROJECT_DIR) not in sys.path:    # isolated mode, see maintenance()
+        sys.path.insert(0, str(PROJECT_DIR))
+    import pvem_netbird
+    return pvem_netbird.command(sys.modules[__name__], cfg, cluster, runner, args)
+
+
 def cmd_config(cfg: dict, sources: dict, user: str) -> int:
     print(f"# effective configuration for user '{user}'")
     for k in DEFAULTS:
@@ -2060,10 +2068,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                                 epilog="Run 'pve_maint.py config' to see effective settings and their source.")
     p.add_argument("command", choices=["status", "logs", "audit", "inventory", "upgrade", "reboot", "run",
                                        "resume", "exec", "config", "rollout", "agents", "deploy",
-                                       "linkevents", "topology", "maintenance-check"])
+                                       "linkevents", "topology", "maintenance-check", "netbird"])
     p.add_argument("action", nargs="?", help="rollout: start|status|signoff|reject|retry|skip|pause|resume|abort; "
-                                              "agents: [detail <node> | task <node> --task <id> | install-ext --file F]")
-    p.add_argument("target", nargs="?", help="rollout signoff/reject/retry/skip: node name")
+                                              "agents: [detail <node> | task <node> --task <id> | install-ext --file F]; "
+                                              "netbird: [status | upgrade <node> --to V | mode <node> --encryption E | restore <node>]")
+    p.add_argument("target", nargs="?", help="rollout signoff/reject/retry/skip, netbird upgrade/mode/restore: node name")
     p.add_argument("--version", action="version", version=VERSION)
     g = p.add_argument_group("who / where")
     g.add_argument("--user", help="operator whose profile to apply (default: $SUDO_USER or login user)")
@@ -2114,6 +2123,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     a.add_argument("--file", help="agents install-ext: extension .toml to push")
     a.add_argument("--enable", action="store_true", help="deploy: enable + start the agent")
     a.add_argument("--ai-setup", action="store_true", help="deploy: enroll each host for automatic AI setup")
+    b = p.add_argument_group("netbird")
+    b.add_argument("--to", help="netbird upgrade: the NetBird version to install, e.g. 0.85.2")
+    b.add_argument("--encryption", help="netbird mode: rosenpass-off|mlkem-off|mlkem-permissive|mlkem-strict")
+    b.add_argument("--peers", help="netbird: peers that must pass traffic afterwards (name or name:port, comma list; "
+                                   "default: every peer that answers a ping before the change)")
+    b.add_argument("--allow", help="netbird: accept a refused risk: netbird-session,k3s,unprotected-peers,mlkem-port")
     o = p.add_argument_group("behaviour")
     o.add_argument("--since", dest="log_since", help="log window for 'logs' and 'linkevents' (journalctl --since syntax)")
     o.add_argument("--window", type=int, default=5, help="linkevents: seconds within which drops count as one incident")
@@ -2166,6 +2181,8 @@ def main(argv: list[str]) -> int:
             return cmd_inventory(cfg, cluster, runner, report_dir, stamp)
         if args.command == "linkevents":
             return cmd_link_events(cfg, cluster, runner, max(1, args.window))
+        if args.command == "netbird":
+            return cmd_netbird(cfg, cluster, runner, args)
         if args.command == "exec":
             return cmd_exec(cfg, cluster, runner, args)
         if args.command == "upgrade":

@@ -53,8 +53,12 @@ YES     ?=
 FORCE   ?=
 MODE    ?=
 LAYER   ?=
-# MODE and LAYER count only when given on the command line, never inherited from the environment.
-$(foreach v,MODE LAYER,$(if $(filter environment,$(origin $(v))),$(eval override $(v) :=)))
+VERSION ?=
+ENCRYPTION ?=
+PEERS   ?=
+ALLOW   ?=
+# These count only when given on the command line, never inherited from the environment.
+$(foreach v,MODE LAYER VERSION ENCRYPTION PEERS ALLOW,$(if $(filter environment,$(origin $(v))),$(eval override $(v) :=)))
 # Free-form command text: keep it verbatim (no make expansion of $(...)) and
 # pass it through the environment, so any quoting survives.
 ifdef CMD
@@ -79,6 +83,7 @@ RUN   = $(PM) exec $(SEL) --cmd
 NCHG  = $(PM) exec $(SEL) --change $(DRY) --cmd
 GRUN  = $(PM) exec $(ONE) --vmid $(VMID) --cmd
 CHG   = $(PM) exec $(ONE) --vmid $(VMID) --change $(DRY) --cmd
+NBOPT = $(if $(PEERS),--peers "$(PEERS)") $(if $(ALLOW),--allow "$(ALLOW)")
 DONE  = ; rc=$$?; $(NOTE); exit $$rc
 
 ##@ Help
@@ -222,6 +227,21 @@ fw-reload: ## recompile + reload the firewall on nodes (NODES=)
 > $(PM) exec $(SEL) --change $(DRY) --cmd 'pve-firewall restart'$(DONE)
 updatecerts: ## regenerate/redistribute node certs + SSH known hosts (NODES=)
 > $(PM) exec $(SEL) --change $(DRY) --cmd 'pvecm updatecerts'$(DONE)
+
+##@ NetBird (changes need APPLY=1, one host at a time)
+netbird: ## NetBird version, connection, encryption mode, handshake ages and memory per node
+> $(PM) netbird status $(SEL)
+netbird-upgrade: ## upgrade NetBird on NODE=x to VERSION=n with apt; restores itself if traffic stops
+> $(call need,NODE)
+> $(call need,VERSION)
+> $(PM) netbird upgrade $(NODE) --to "$(VERSION)" $(NBOPT) $(ONE) $(DRY)$(DONE)
+netbird-mode: ## ENCRYPTION=rosenpass-off|mlkem-off|mlkem-permissive|mlkem-strict on NODE=x; restores itself if traffic stops
+> $(call need,NODE)
+> $(call need,ENCRYPTION)
+> $(PM) netbird mode $(NODE) --encryption "$(ENCRYPTION)" $(NBOPT) $(ONE) $(DRY)$(DONE)
+netbird-restore: ## finish the restore on NODE=x when a NetBird change there was left unfinished
+> $(call need,NODE)
+> $(PM) netbird restore $(NODE) $(ONE) $(DRY)$(DONE)
 
 ##@ Backups (read-only; you create the jobs)
 backups: ## backup jobs and archives on every node's backup storages
