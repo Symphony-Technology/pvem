@@ -1,18 +1,18 @@
-# PVEM 2.19.0
+# PVEM 2.20.0
+
+## NetBird on the nodes
+
+New commands show, upgrade and change the encryption of NetBird, one node
+at a time. The update itself does not touch NetBird. Start with
+`pvem netbird`. Preview `pvem netbird-upgrade NODE=x VERSION=n` and
+`pvem netbird-mode NODE=x ENCRYPTION=mlkem-permissive`, then add APPLY=1.
+Connect over the LAN or the local console first. See `pvem help netbird`.
 
 ## Herdr inside the sandbox
 
-Close 2.18.0 Herdr workspaces and exit active agents before updating.
-Use `pvem ai both --project homelab` for one VM with Herdr and two agents.
-Both sign-ins must be ready on the same node. Check `pvem ai-hosts`.
-The guest needs sudo for a restricted switch between unprivileged accounts.
-Rebuild older templates missing sudo. The operator host only caches the
-pinned binary. Existing 2.18.0 checkpoints are compatible.
-
-Run `pvem ai-exchange check` before restoring context. Verify the proposed
-summary and approve delivery to the selected agents. They share files in
-/home/ai/work. Ctrl-] opens host review. Ctrl-b then q returns to the
-operator prompt for reattachment or cleanup. See `pvem help herdr`.
+Close Herdr workspaces older than 2.19.0 before updating. Both sign-ins
+must be ready on the same node. Rebuild older templates missing sudo.
+Run `pvem ai-exchange check` before restoring context. See `pvem help herdr`.
 
 ## Optional maintenance checks
 

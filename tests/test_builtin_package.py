@@ -75,7 +75,7 @@ exec /usr/bin/install "$@"
     def test_single_package(self):
         control = (self.control / "control").read_text()
         self.assertIn("Package: pve-maint\n", control)
-        self.assertIn("Version: 2.19.0\n", control)
+        self.assertIn("Version: 2.20.0\n", control)
         self.assertIn("Conflicts: pvem-workspaces, pvem-vm-chat\n", control)
         self.assertNotIn("Replaces:", control)
         self.assertIn("openssh-server", control)
@@ -85,7 +85,7 @@ exec /usr/bin/install "$@"
                          {"control", "conffiles", "md5sums", "postinst", "prerm"})
         for path in [self.root, *(p for p in self.root.rglob("*") if p.is_dir())]:
             self.assertEqual(path.stat().st_mode & 0o777, 0o755, path)
-        for path in ("pve-maint/pvem_update.py", "pve-maint/bootstrap.py", "pvem-workspaces/ssh-bridge",
+        for path in ("pve-maint/pvem_update.py", "pve-maint/pvem_netbird.py", "pve-maint/bootstrap.py", "pvem-workspaces/ssh-bridge",
                      "pvem-vm-chat/crescendo/vm_chat_site.py", "pvem-workspaces/crescendo/direct_pair.py"):
             self.assertTrue((self.lib / path).is_file(), path)
         for name in ("pvem_features.py", "crescendo/feature.py", "crescendo/site_discovery.py",

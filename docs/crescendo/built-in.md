@@ -4,7 +4,7 @@ Reopen this guide with `pvem help crescendo`. One `pve-maint` package
 includes Workspaces and the VM chat adapter. Installation creates service
 accounts and opens no Crescendo listener. Opt in on the chosen worker only.
 
-**PVEM 2.19.0.** Run `pvem pair` at the private local administrator
+**PVEM 2.20.0.** Run `pvem pair` at the private local administrator
 console. Review any prompt to enable Crescendo, especially if the worker
 already has a Mac configuration that could reactivate services.
 

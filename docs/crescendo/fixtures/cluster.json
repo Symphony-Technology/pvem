@@ -8,8 +8,8 @@
   "quorum": "ok",
   "rollout": "idle",
   "nodes": [
-    {"name":"edge-01","health":"LIVE","age_seconds":8,"agent_version":"2.19.0","manifest":"verified","failed_checks":[],"step":null},
-    {"name":"edge-02","health":"LIVE","age_seconds":11,"agent_version":"2.19.0","manifest":"verified","failed_checks":[],"step":null},
-    {"name":"edge-03","health":"LIVE","age_seconds":6,"agent_version":"2.19.0","manifest":"verified","failed_checks":[],"step":null}
+    {"name":"edge-01","health":"LIVE","age_seconds":8,"agent_version":"2.20.0","manifest":"verified","failed_checks":[],"step":null},
+    {"name":"edge-02","health":"LIVE","age_seconds":11,"agent_version":"2.20.0","manifest":"verified","failed_checks":[],"step":null},
+    {"name":"edge-03","health":"LIVE","age_seconds":6,"agent_version":"2.20.0","manifest":"verified","failed_checks":[],"step":null}
   ]
 }

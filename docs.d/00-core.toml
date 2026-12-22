@@ -224,6 +224,26 @@ details = "Most commands preview by default. In a terminal, pvem ai-login asks f
 summary = "YES=1 answers the engine's confirmation prompts; destructive targets require it"
 details = "Use only after reading a dry run. rollback and secret-retire refuse to run without APPLY=1 YES=1."
 
+[params.VERSION]
+summary = "the NetBird version to install, e.g. VERSION=0.85.2"
+details = "Must be newer than the installed one and offered by the node's package source. Taken from the command line only."
+example = "pvem netbird-upgrade NODE=pve-dev1 VERSION=0.85.2"
+
+[params.ENCRYPTION]
+summary = "NetBird encryption: rosenpass-off, mlkem-off, mlkem-permissive or mlkem-strict"
+details = "permissive uses ML-KEM where the peer has it and still talks to the others. strict passes no traffic to a peer without it."
+example = "pvem netbird-mode NODE=pve-dev1 ENCRYPTION=mlkem-permissive"
+
+[params.PEERS]
+summary = "NetBird peers that must pass traffic after a change: PEERS=name,name:port"
+details = "Default: every peer that answers a ping before the change. Give a name or NetBird address, with a TCP port for a peer that blocks ping. The port must be open on the peer. With mlkem-strict only these peers must be shown to run ML-KEM."
+example = "pvem netbird-mode NODE=pve-dev1 ENCRYPTION=mlkem-strict PEERS=pve-prod1,laptop:22"
+
+[params.ALLOW]
+summary = "accept a refused NetBird risk: netbird-session, k3s, unprotected-peers or mlkem-port (comma list)"
+details = "The refusal names the value to use. netbird-session: a login that arrives through NetBird is cut. k3s: a NetBird restart can crash it. unprotected-peers: strict mode cuts those peers off. mlkem-port: the loaded firewall rules do not show for certain that ML-KEM key renewals (UDP 51833 on the NetBird interface) are accepted."
+example = "pvem netbird-mode NODE=pve-dev1 ENCRYPTION=rosenpass-off ALLOW=netbird-session"
+
 [params.OPERATOR]
 summary = "act as this operator: uses their profile ([users.<name>] in config) and their log name"
 
@@ -516,6 +536,30 @@ examples = ["pvem updatecerts APPLY=1"]
 see_also = ["certs"]
 
 # ============================================================== backups
+[targets.netbird]
+details = "Shows NetBird on each selected node: version, connection, encryption mode (none, Rosenpass, ML-KEM permissive or strict), the daemon's memory, and each peer's last handshake. A connected peer whose handshake is older than three minutes is marked, since NetBird can say Connected while no traffic passes. Also shows the result of the last NetBird change made with pvem. Prints no keys."
+examples = ["pvem netbird", "pvem netbird NODES=pve-dev1"]
+notes = ["Start here, then change one node at a time with netbird-upgrade or netbird-mode.", "Background, refusals and the move from Rosenpass to ML-KEM: `pvem doc readme`, section 'NetBird on the nodes'."]
+see_also = ["netbird-upgrade", "netbird-mode"]
+
+[targets.netbird-upgrade]
+details = "Upgrades NetBird on one node to VERSION through the node's own apt source. Downloads the installed version as well before it starts, so it can go back without a network. You type the node's name to confirm; YES=1 does not skip that. The change runs on the node by itself, so a dropped connection does not stop it. The checked peers must then answer through the tunnel for six minutes. If one goes silent, the job is killed or the node reboots halfway, the node restores the old package and settings."
+examples = ["pvem netbird-upgrade NODE=pve-dev1 VERSION=0.85.2", "pvem netbird-upgrade NODE=pve-dev1 VERSION=0.85.2 APPLY=1"]
+notes = ["Run it over the LAN or from the local console, not through NetBird.", "Refused when apt would touch other packages, and on a host with k3s unless you accept that with ALLOW=k3s."]
+see_also = ["netbird", "netbird-mode", "pending"]
+
+[targets.netbird-mode]
+details = "Changes the encryption of NetBird on one node. rosenpass-off turns Rosenpass off. mlkem-off, mlkem-permissive and mlkem-strict set ML-KEM and also clear Rosenpass. Permissive keeps talking to peers without ML-KEM, strict cuts them off. Confirmation, traffic check and automatic restore work as in netbird-upgrade."
+examples = ["pvem netbird-mode NODE=pve-dev1 ENCRYPTION=rosenpass-off", "pvem netbird-mode NODE=pve-dev1 ENCRYPTION=mlkem-permissive APPLY=1", "pvem netbird-mode NODE=pve-dev1 ENCRYPTION=mlkem-strict PEERS=pve-prod1,laptop APPLY=1"]
+notes = ["ML-KEM needs NetBird 0.85.0 or later on both ends, and UDP 51833 open on the NetBird interface of both. Refused when this node's firewall drops it.", "Strict is refused while a peer is not shown to run ML-KEM; use permissive first and check `pvem netbird`.", "A peer that goes silent after Rosenpass is turned off may hold a stale key: restart NetBird there."]
+see_also = ["netbird", "netbird-upgrade"]
+
+[targets.netbird-restore]
+details = "Puts back the NetBird settings and package from before a change that was left unfinished, then checks the peers. Needed only when `pvem netbird` reports it: normally the node restores itself. You type the node's name to confirm."
+examples = ["pvem netbird-restore NODE=pve-dev1", "pvem netbird-restore NODE=pve-dev1 APPLY=1"]
+notes = ["Until the restore is done, netbird-upgrade and netbird-mode are refused on that node.", "To undo a change that succeeded, run netbird-mode with the earlier mode."]
+see_also = ["netbird", "netbird-mode", "netbird-upgrade"]
+
 [targets.backups]
 details = "Read-only: the configured backup jobs and the backup archives on every node's backup storages. You create and manage the jobs yourself; pve-maint only reports."
 examples = ["pvem backups"]

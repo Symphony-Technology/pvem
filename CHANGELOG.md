@@ -1,5 +1,20 @@
 # Changelog
 
+## PVEM 2.20.0
+
+- Show [NetBird on every node](README.md#netbird-on-the-nodes) with
+  `pvem netbird`: version, connection, encryption mode, handshake age per
+  peer and the daemon's memory.
+- Upgrade NetBird on one node with `pvem netbird-upgrade`, or change its
+  encryption with `pvem netbird-mode` (Rosenpass off, ML-KEM off,
+  permissive or strict). The node tests real traffic afterwards and puts
+  the old settings and package back by itself if a checked peer goes
+  silent, the job is killed or the node reboots halfway.
+- Refuse these changes by default over a NetBird connection, on a host
+  with k3s, and in strict mode while a peer is not shown to run ML-KEM.
+  Before ML-KEM is turned on, check that the node's firewall accepts its
+  key renewals on UDP 51833.
+
 ## PVEM 2.19.0
 
 - Run [Herdr](docs/HERDR.md), Claude Code and Codex together in one

@@ -30,20 +30,21 @@ import time
 import tomllib
 from pathlib import Path
 
-VERSION = "2.19.0"
+VERSION = "2.20.0"
 HERE = Path(__file__).resolve().parent
 INSTALLED_MK = Path("/usr/share/pve-maint/Makefile")
 
 # ---------------------------------------------------------------- parameters
 KNOWN_PARAMS = ["NODES", "EXCLUDE", "NODE", "VMID", "NAME", "TARGET", "GATE", "TASK", "FILE",
                 "ENABLE", "DEB", "SINCE", "CMD", "FORCE", "APPLY", "YES", "OPERATOR", "ARGS",
-                "LOG_DIR", "NOEXT", "TOOL", "URL", "STORAGE", "LIMIT", "AI_SETUP"]
+                "LOG_DIR", "NOEXT", "TOOL", "URL", "STORAGE", "LIMIT", "AI_SETUP",
+                "VERSION", "ENCRYPTION", "PEERS", "ALLOW"]
 COMMON_PARAMS = {"OPERATOR", "ARGS", "LOG_DIR", "NOEXT"}   # accepted by every target
 GATE_PARAMS = {"APPLY", "YES"}                             # the shell manages these itself
 FREE_TEXT = {"CMD"}                                        # passed verbatim (Makefile uses $(value CMD))
 MACROS = {"SEL": {"NODES", "EXCLUDE"}, "RUN": {"NODES", "EXCLUDE"},
           "NCHG": {"NODES", "EXCLUDE", "APPLY"}, "GRUN": {"VMID"}, "CHG": {"VMID", "APPLY"},
-          "SNODE": {"NODE"}, "DRY": {"APPLY"}, "CONF": {"YES"}, "NOTE": {"APPLY"}}
+          "SNODE": {"NODE"}, "NBOPT": {"PEERS", "ALLOW"}, "DRY": {"APPLY"}, "CONF": {"YES"}, "NOTE": {"APPLY"}}
 RISKS = {
     "read": "read-only",
     "as-typed": "runs your command as typed",
@@ -68,6 +69,9 @@ PARAM_RE = {
     "ENABLE": r"[01]", "AI_SETUP": r"[01]", "FORCE": r"[01]", "NOEXT": r"[01]", "APPLY": r"[01]", "YES": r"[01]",
     "TOOL": r"claude|codex", "STORAGE": r"[A-Za-z][A-Za-z0-9._-]{0,63}", "LIMIT": r"[1-9][0-9]?",
     "URL": r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/_.-]{0,200}",
+    "VERSION": r"[0-9]{1,3}(\.[0-9]{1,3}){2}", "ALLOW": r"[a-z0-9-]{1,32}(,[a-z0-9-]{1,32})*",
+    "ENCRYPTION": r"rosenpass-off|mlkem-(off|permissive|strict)",
+    "PEERS": rf"{_HOST}(:[0-9]{{1,5}})?(,{_HOST}(:[0-9]{{1,5}})?)*",
     "OPERATOR": r"[A-Za-z0-9][A-Za-z0-9._@-]{0,63}",
     "ARGS": r"[A-Za-z0-9 ,._:/=@+-]{0,200}",
 }
