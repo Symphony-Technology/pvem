@@ -29,6 +29,7 @@ PRIVATE = tuple(map(ipaddress.ip_network, (
 STATUS = "rollout"
 MAINTENANCE = ["upgrade_review", "reboot_review"]
 TOOLS = {
+    "review_receipts": ("Read recent non-authorizing review decisions for this agent name.", {}),
     "capacity": ("Inspect local root filesystem usage and CPU count.", {}),
     STATUS: ("Inspect an operator-published summary up to five minutes old.", {}),
     "request_maintenance": ("Queue a suggestion for local review. Never executes it.",
@@ -196,6 +197,8 @@ def invoke(root, db, agent, name, args):
         raise ValueError()
     if not spec:
         audit(db, agent["name"], name, "read")
+        if name == "review_receipts":
+            return receipt_list(db, agent)
         return capacity() if name == "capacity" else summary(read(root / "summary.json"))
     ticket = secrets.token_hex(16)
     now = int(time.time())
@@ -208,6 +211,48 @@ def invoke(root, db, agent, name, args):
                    (ticket, now, agent["name"], name, next(iter(args.values())), json.dumps(data)))
         audit(db, agent["name"], name, "queued", ticket)
     return {"ticket": ticket, "status": "pending_review", "expires": now + 900}
+
+
+def review_list(db):
+    """Only return bounded labels and action identifiers. No callback addresses or execution."""
+    now = int(time.time())
+    rows = db.execute("SELECT id,at,agent,tool,choice,data FROM inbox WHERE at>? AND at<=? ORDER BY at,id LIMIT 64",
+                      (now-900, now)).fetchall()
+    entries = []
+    for ticket, at, agent, tool, choice, raw in rows:
+        require(re.fullmatch("[a-f0-9]{32}", ticket) and re.fullmatch("[a-z][a-z0-9_-]{0,31}", agent))
+        require((tool == "request_maintenance" and choice in MAINTENANCE) or
+                (tool == "request_sandbox" and choice == "capacity"))
+        data = json.loads(raw)
+        if tool == "request_sandbox":
+            require(set(data) == {"diskPercent","cpus"} and all(type(v) is int for v in data.values())
+                    and 0 <= data["diskPercent"] <= 100 and 1 <= data["cpus"] <= 65535)
+        else:
+            require(data == {})
+        item = dict(source=APP, ticket=ticket, agent=agent, tool=tool, choice=choice, expires=at+900, data=data)
+        item["digest"] = hashlib.sha256(json.dumps(item,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        entries.append(item)
+    return entries
+
+
+def respond(db, packet):
+    require(type(packet) is dict and set(packet)=={"source","ticket","digest","decision"})
+    require(packet["source"]==APP and packet["decision"] in ("reviewed","dismissed"))
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        item = next((r for r in review_list(db) if r["ticket"]==packet["ticket"]),None)
+        require(item and packet["digest"]==item["digest"] and time.time()<item["expires"])
+        require(db.execute("DELETE FROM inbox WHERE id=?", (item["ticket"],)).rowcount==1)
+        audit(db,item["agent"],item["tool"],packet["decision"],item["ticket"])
+    return dict(packet,executed=False)
+
+
+def receipt_list(db, agent):
+    rows = db.execute("SELECT id,event FROM audit WHERE agent=? AND at>? AND event IN "
+                      "('reviewed','dismissed','review','dismiss') ORDER BY rowid DESC LIMIT 20",
+                      (agent["name"],int(time.time())-900)).fetchall()
+    return {"receipts":[dict(ticket=k, decision="reviewed" if v in ("review","reviewed") else "dismissed",
+                             executed=False) for k,v in rows]}
 
 
 def review(db):
@@ -407,7 +452,7 @@ def connect(root, address, port):
 def main(argv):
     parser = argparse.ArgumentParser(prog=APP + " mcp", description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("setup", "enable", "disable", "serve", "review", "snapshot", "import"):
+    for name in ("setup", "enable", "disable", "serve", "review", "snapshot", "import", "inbox", "respond"):
         commands.add_parser(name)
     client = commands.add_parser("connect")
     client.add_argument("address")
@@ -440,6 +485,14 @@ def main(argv):
         config = validate(read(path))
         if args.command == "serve":
             serve(root, config)
+        elif args.command in ("inbox","respond"):
+            require(config["enabled"])
+            db = database(root)
+            try:
+                result = review_list(db) if args.command=="inbox" else respond(db,decode(sys.stdin.buffer.read(LIMIT+1)))
+                print(json.dumps(result, separators=(",",":")))
+            finally:
+                db.close()
         elif args.command == "review":
             db = database(root)
             try:

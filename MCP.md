@@ -1,5 +1,13 @@
 # Proposal for an opt-in MCP boundary
 
+## Crescendo Plan Reviews
+
+The enabled gateway supports two terminal operations under the dedicated `pvem-mcp` identity. Its SSH login stays disabled. An already authorized operator can invoke `/usr/bin/sudo -n -u pvem-mcp -- /usr/sbin/pvem mcp inbox` or the corresponding `respond` operation on that host. Do not grant an agent sudo, SSH access, or a general shell for this. Absent prior worker authorization, the Mac displays a hold.
+
+The CLI fetches a snapshot of at most 64 active requests over the pinned SSH profile. Each item has an originating tool, ticket, agent label, supported action, expiration, bounded capacity data if requested, and a digest. A response on stdin carries only the origin, ticket, digest and a reviewed or dismissed disposition. The worker matches the live request under a write lock, enforces its 15-minute lifetime, and records the decision in the same transaction that removes the item. No callback URL, executable action, grant or approval is accepted. If acknowledgement is lost, refresh instead of assuming execution.
+
+The optional `review_receipts` grant returns the requesting agent's last 20 dispositions within 15 minutes, by unique configured agent label. Keep labels stable across certificate rotation and never reuse one for a different principal. The receipt always carries `executed=false`. This is a decision on a suggestion only. Any actual maintenance or sandbox session remains an independent attended operation.
+
 ## Scope and threat model
 
 Treat an authenticated agent, its prompts, all tool arguments and all handoffs as untrusted.
