@@ -1,5 +1,8 @@
 # pve-maint
 
+The optional [MCP service and sandbox handoff](MCP.md) is disabled by default.
+Use `pvem help mcp` for enrollment and review.
+
 Since **PVEM 2.11.0**, Crescendo Workspaces and the VM chat adapter ship in
 one `pve-maint` package. [Review the update](#review-and-update-pvem) on the
 signing host, then [set up Crescendo](docs/crescendo/built-in.md) on the
