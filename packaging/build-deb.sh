@@ -29,6 +29,8 @@ install -d -m 0755 "$R/DEBIAN" "$R/usr/lib/pve-maint" "$R/usr/sbin" "$R/usr/lib/
 install -m 0644 "$SRC/pvem_provision.py" "$SRC/pvem_drafts.py" "$SRC/pvem_artifacts.py" "$R/usr/lib/pve-maint/"
 install -m 0644 "$SRC"/{pvem_exchange,pvem_image_worker,pvem_herdr,pvem_herdr_ui}.py "$R/usr/lib/pve-maint/"
 install -m 0644 "$SRC/docs/HERDR.md" "$R/usr/share/doc/pve-maint/"
+install -m 0644 "$SRC/MCP.md" "$R/usr/share/doc/pve-maint/"
+install -m 0644 "$SRC/pvem_mcp.py" "$R/usr/lib/pve-maint/"
 install -m 0644 "$SRC/docs/EXCHANGE.md" "$R/usr/share/doc/pve-maint/"
 install -m 0644 "$SRC/crescendo/provision_job.py" "$L/crescendo/"
 install -m 0644 "$SRC/ansible/guest-configure.yml" "$L/ansible/"
@@ -72,7 +74,7 @@ cat > "$R/usr/sbin/pvem" <<'PVEM'
 CLI="/usr/lib/pve-maint/pvem_cli.py"
 case "${1-}" in
   "") if [ -t 0 ] && [ -t 1 ]; then exec /usr/bin/python3 -I -B "$CLI" ui; fi ;;
-  dashboard|shell|ui|doc|docs|search|params|topics|sections) exec /usr/bin/python3 -I -B "$CLI" "$@" ;;
+  dashboard|shell|ui|doc|docs|search|params|topics|sections|mcp) exec /usr/bin/python3 -I -B "$CLI" "$@" ;;
   maintenance-check) exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pve_maint.py "$@" ;;
   ai|herdr) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_herdr_ui.py "$@" ;;
   ai-login) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_ai.py login "$@" ;;
@@ -80,6 +82,7 @@ case "${1-}" in
   ai-herdr) shift; tool=$1; shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_ai.py session "$tool" --herdr "$@" ;;
   provision) shift; exec /usr/bin/python3 -I -B /usr/lib/pve-maint/pvem_provision.py "$@" ;;
   help)
+    if [ "${2-}" = mcp ]; then exec /bin/cat /usr/share/doc/pve-maint/MCP.md; fi
     if [ "${2-}" = herdr ]; then exec /bin/cat /usr/share/doc/pve-maint/HERDR.md; fi
     if [ "${2-}" = ai-exchange ]; then exec /bin/cat /usr/share/doc/pve-maint/EXCHANGE.md; fi
     if [ "${2-}" = maintenance ] && [ "${3-}" = review ]; then exec /bin/cat /usr/share/doc/pve-maint/MAINTENANCE-REVIEW.md; fi
@@ -96,6 +99,7 @@ case "${1-}" in
     case "${2-}" in
       features|enable|disable|setup|connections|pair|crescendo) exec /bin/cat /usr/share/doc/pve-maint/built-in.md ;;
       "") cat <<'HELP'
+  pvem help mcp                  Configure the optional agent service and review inbox
 AI sandbox
   pvem ai | pvem herdr           Open Herdr in a disposable sandbox VM
   pvem ai both --project NAME    Start Claude Code and Codex in separate VMs

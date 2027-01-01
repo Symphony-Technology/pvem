@@ -977,6 +977,10 @@ def default_makefile() -> Path:
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["mcp"]:
+        sys.path.insert(0, str(HERE))
+        import pvem_mcp
+        return pvem_mcp.main(argv[1:])
     ap = argparse.ArgumentParser(prog="pvem", description="pve-maint interactive shell and docs")
     ap.add_argument("--makefile", type=Path, default=None, help=argparse.SUPPRESS)
     sub = ap.add_subparsers(dest="cmd")

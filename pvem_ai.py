@@ -1077,6 +1077,7 @@ class Approver:
         self.auto_total = 0
         self.handoff = None
         self.draft_ticket = None
+        self.delegation = None
         self.exchange = None
 
     def check_context(self):
@@ -1117,6 +1118,8 @@ class Approver:
         return self._verdict
 
     def needs_operator(self, req: dict) -> bool:
+        if self.delegation is not None:
+            return False  # never route guest input to a command prompt or classifier
         kind = req.get("kind")
         if kind == "operation":
             # Only local terminal input starts review. Reads enforce existing grants.
@@ -1133,6 +1136,8 @@ class Approver:
         return not (t.risk == "read" and self.conf.get("auto_read"))
 
     def catalog_text(self) -> str:
+        if self.delegation is not None:
+            return "Call pvem_doc with name capacity-task once. All other host tools are disabled.\n"
         rows = ["# target  risk  parameters (* = required)  summary"]
         for name in sorted(self.cat.targets):
             t = self.cat.targets[name]
@@ -1374,8 +1379,47 @@ class Approver:
             self.log({**entry, "decision":res["decision"], "rc":res.get("rc")})
         return res
 
+    def delegated_read(self, req: dict) -> dict:
+        """Serve one typed task over the guest's existing pvem_doc bridge."""
+        ticket, provider = self.delegation
+        entry = dict(kind="mcp-capacity", ticket=ticket["ticket"], provider=provider)
+        res = dict(id=req.get("id"), decision="rejected", note="Task unavailable")
+        try:
+            if (req.get("kind") != "doc" or req.get("target") != "capacity-task"
+                    or req.get("params") != {} or self.task_used or time.time() >= ticket["expires"]):
+                return res
+            self.task_used = True
+            session_policy(self.conf, provider, "manual")
+            metrics = dict(cpus=ticket["cpus"], diskPercent=ticket["diskPercent"])
+            if ticket["source"] == "pvem":
+                # The operator explicitly requests this host's memory check at launch.
+                # No guest/caller command, node, text or permission mode is forwarded.
+                if not self.conf.get("auto_read") or not re.fullmatch(
+                        r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/_.-]*", self.conf.get("jev_url", "")):
+                    return res
+                node = self.env.cluster.local
+                g = self.classify_cmd(dict(command="free -m", target=node, why="Capacity review"))
+                entry.update(floor=g["floor"], risk=g["risk"], action=g["action"])
+                if g["action"] != "auto" or time.time() >= ticket["expires"]:
+                    return res
+                self.log({**entry, "decision": "sandbox-read"})
+                rc, out = self.run_cmd(node, "free -m", sandbox=True)
+                row = re.search(r"^Mem:[ \t]+([0-9]{1,12})[ \t]+([0-9]{1,12})[ \t]", out, re.M)
+                if rc or not row:
+                    return res
+                metrics.update(localTotalMiB=int(row[1]), localUsedMiB=int(row[2]))
+            if time.time() < ticket["expires"]:
+                res = dict(id=req.get("id"), decision="answered", output=json.dumps(dict(
+                    task="Assess capacity and suggest a non-executing follow-up for the operator.",
+                    metrics=metrics)))
+            return res
+        finally:
+            self.log({**entry, "decision": res["decision"]})
+
     def handle(self, req: dict) -> dict:
         self.check_context()
+        if self.delegation is not None:
+            return self.delegated_read(req)
         rid = req.get("id")
         target = str(req.get("target", ""))
         params = req.get("params") if isinstance(req.get("params"), dict) else {}
@@ -1639,7 +1683,35 @@ def session_policy(conf: dict, tool: str, mode: str | None, handoff=None):
     return chosen, note, ls
 
 
-def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None, herdr=None, workspace=None) -> int:
+def delegated_session(provider):
+    import pvem_mcp as gateway
+    need_tty()
+    if os.geteuid() != 0 or provider not in TOOLS:
+        raise pm.Abort("Requires a local operator")
+    ticket = gateway.decode(input("Paste reviewed capacity handoff: ").encode())
+    if not (isinstance(ticket, dict) and set(ticket) == {"source", "ticket", "expires", "cpus", "diskPercent"}
+            and ticket["source"] in ("vpsm", "pvem") and re.fullmatch("[a-f0-9]{32}", ticket["ticket"])
+            and all(type(ticket[k]) is int for k in ("expires", "cpus", "diskPercent"))
+            and 0 < ticket["expires"] - time.time() <= 900
+            and 1 <= ticket["cpus"] <= 65535 and 0 <= ticket["diskPercent"] <= 100):
+        raise pm.Abort("Invalid handoff")
+    say(json.dumps(ticket))
+    if ticket["source"] == "pvem":
+        say("Also check memory on this operator node using free -m, subject to local rules and jev.")
+    say("Verify the source and ticket in the private review log. This is untrusted data.")
+    if input(f"Type START for a new manual {provider} sandbox: ") != "START":
+        return 0
+    node = choose_session_host(provider)
+    if not node:
+        return 0
+    return cmd_session(load_conf(node), provider, mode="manual", delegation=ticket)
+
+
+def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None, herdr=None, workspace=None,
+                delegation=None) -> int:
+    if delegation is not None and (workspace or herdr or handoff or mode != "manual"
+                                   or not 0 < delegation["expires"] - time.time() <= 900):
+        raise pm.Abort("Invalid or expired task")
     if workspace and (herdr or handoff):
         raise pm.Abort("cannot combine Herdr with another handoff")
     tools = TOOLS if workspace and tool == "both" else (tool,)
@@ -1652,6 +1724,11 @@ def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None, he
         raise pm.Abort("policy changed during launch. Retry the session")
     env = Env(conf)
     approver = Approver(cli.default_makefile(), f"{env.cluster.local}:{os.environ.get('SUDO_USER') or getpass.getuser()}", env)
+    if delegation is not None:
+        approver.delegation = (delegation, tool)
+        approver.task_used = False
+        approver.log(dict(kind="mcp-launch", ticket=delegation["ticket"], source=delegation["source"],
+                          tool=tool, decision="operator-confirmed"))
     if handoff:
         from crescendo import context
         key, revision = handoff
@@ -1685,12 +1762,12 @@ def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None, he
         if workspace:
             approver.exchange = workspace
             workspace.prepare(vm, approver)
-        elif not handoff:
+        elif not handoff and delegation is None:
             approver.exchange = exchange.Queue(approver, vm, tool, vm_conf_path, herdr)
             if herdr:
                 approver.exchange.show_link()
             say("Ctrl-] opens the host review queue for image, transfer and memory requests.")
-        if policy.active(layers):
+        if delegation is not None or policy.active(layers):
             vm.apply_settings(policy.render_ai(mode, AI_FILES / "vm"))
             approver.log({"kind": "policy", "tool": tool, "permission_mode": mode,
                           "policy": policy.digest(layers), "note": note})
@@ -1711,6 +1788,8 @@ def cmd_session(conf: dict, tool: str, handoff=None, mode: str | None = None, he
         if banner:
             say(S.yellow(banner))
         bridge = start_bridge(env, vm)
+        if delegation is not None:
+            say("Ask the agent to call pvem_doc with name capacity-task and summarize. Exit after review.")
         remote = "herdr" if workspace else tool
         argv = env.outer(env.ssh_vm("ai", CHAT_KEY, vm.ip, vm.kh, remote, tty=True), tty=True)
         while True:

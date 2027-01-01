@@ -72,6 +72,12 @@ exec /usr/bin/install "$@"
         cls.lib = cls.root / "usr/lib"
         cls.control = cls.root / "DEBIAN"
 
+    def test_mcp_package(self):
+        self.assertEqual((self.lib / "pve-maint/pvem_mcp.py").read_bytes(), (ROOT / "pvem_mcp.py").read_bytes())
+        self.assertEqual((self.root / "usr/share/doc/pve-maint/MCP.md").read_bytes(), (ROOT / "MCP.md").read_bytes())
+        self.assertIn('sections|mcp)', (self.root / "usr/sbin/pvem").read_text())
+        self.assertNotIn("mcp serve", (self.control / "postinst").read_text())
+
     def test_single_package(self):
         control = (self.control / "control").read_text()
         self.assertIn("Package: pve-maint\n", control)
